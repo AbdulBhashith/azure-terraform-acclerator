@@ -12,6 +12,7 @@ import {
   type AuthSession
 } from "./services/security/rbac.js";
 import { redactSecrets } from "./services/security/crypto.js";
+import { registerAiAssistantRoutes } from "./routes/ai-assistant.js";
 import { registerAiLandingZoneRoutes } from "./routes/ai-lz.js";
 import { registerAuditRoutes } from "./routes/audit.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -83,6 +84,7 @@ export async function buildApp(config: AppConfig): Promise<BuiltApp> {
   registerPipelineRoutes(app, dbCtx.db, config);
   registerAiLandingZoneRoutes(app, dbCtx.db, config);
   registerBootstrapRoutes(app, dbCtx.db, config);
+  registerAiAssistantRoutes(app, dbCtx.db, config);
 
   return { app, dbCtx };
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
-import { Code2, GitPullRequest, Play } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Code2, GitPullRequest, Play, Sparkles } from "lucide-react";
 import {
   REGION_AZURE_LOCATIONS,
   type HierarchyLevel,
@@ -45,9 +45,28 @@ export function WorkloadsPage() {
 
   const [preview, setPreview] = useState<TerraformGenerationPreview | null>(null);
   const [approvedConflicts, setApprovedConflicts] = useState<string[]>([]);
+  const [aiPrompt, setAiPrompt] = useState("");
   const [statusBanner, setStatusBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(
     null
   );
+
+  const aiConfigQuery = useQuery({
+    queryKey: ["ai-assistant-config"],
+    queryFn: api.getAiAssistantConfig
+  });
+
+  const aiSuggestMutation = useMutation({
+    mutationFn: api.suggestWithAi,
+    onSuccess: (res) => {
+      if (res.aiEnabled && res.suggestions) {
+        setProperties((prev) => ({ ...prev, ...res.suggestions }));
+        setStatusBanner({ kind: "ok", text: res.rationale || "AI suggestions applied." });
+      } else {
+        setStatusBanner({ kind: "ok", text: res.message || "AI key not configured." });
+      }
+    },
+    onError: (e: Error) => setStatusBanner({ kind: "err", text: e.message })
+  });
 
   const modules = catalogQuery.data?.modules ?? [];
   const selectedMod = modules.find((m) => m.catalogKey === catalogKey) ?? modules[0];
@@ -313,7 +332,49 @@ export function WorkloadsPage() {
         </div>
 
         {selectedMod && (
-          <div className="border-t border-slate-800 pt-4">
+          <div className="border-t border-slate-800 pt-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-purple-500/20 bg-purple-500/5 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2 text-purple-200">
+                <Sparkles className="h-4 w-4 text-purple-400" />
+                {aiConfigQuery.data?.configured ? (
+                  <span>Optional AI Assist ready ({aiConfigQuery.data.config?.model})</span>
+                ) : (
+                  <span>
+                    Optional AI Assist:{" "}
+                    <Link to="/onboarding?step=ai" className="text-sky-400 underline">
+                      Add AI API key
+                    </Link>{" "}
+                    if needed (standard AVM generation works without one).
+                  </span>
+                )}
+              </div>
+              {aiConfigQuery.data?.configured && (
+                <div className="flex flex-1 min-w-64 items-center gap-2">
+                  <input
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    placeholder="Describe target workload (e.g. private HA cluster for AI agents)..."
+                    className="flex-1 rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={!aiPrompt.trim() || aiSuggestMutation.isPending}
+                    onClick={() =>
+                      aiSuggestMutation.mutate({
+                        catalogKey: selectedMod.catalogKey,
+                        prompt: aiPrompt,
+                        environment,
+                        region
+                      })
+                    }
+                    className="rounded bg-purple-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-purple-500 disabled:opacity-40"
+                  >
+                    Suggest
+                  </button>
+                </div>
+              )}
+            </div>
+
             <DynamicSchemaForm
               fields={selectedMod.inputsSchema}
               values={properties}

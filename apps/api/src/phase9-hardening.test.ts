@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config/env.js";
 import { buildApp, type BuiltApp } from "./app.js";
+import { aiProviderConfigs } from "./db/schema.js";
 
 describe("Phase 9 Enterprise Hardening, Production Guardrails & Full Catalog Sweep", () => {
   let built: BuiltApp;
@@ -20,7 +21,7 @@ describe("Phase 9 Enterprise Hardening, Production Guardrails & Full Catalog Swe
     const login = await built.app.inject({
       method: "POST",
       url: "/api/auth/session",
-      payload: { email: "sec@contoso.com", displayName: "Security Tester", role: "developer" }
+      payload: { email: "sec@contoso.com", displayName: "Security Tester", role: "admin" }
     });
     devCookie = login.headers["set-cookie"] as string;
   });
@@ -96,4 +97,40 @@ describe("Phase 9 Enterprise Hardening, Production Guardrails & Full Catalog Swe
       expect(body.validation.valid).toBe(true);
     }
   }, 45000);
+
+  it("handles optional AI API key encryption without exposing raw keys or blocking generation", async () => {
+    const emptySuggest = await built.app.inject({
+      method: "POST",
+      url: "/api/ai-assistant/suggest",
+      headers: { cookie: devCookie },
+      payload: { catalogKey: "aks", prompt: "HA cluster", environment: "prd", region: "asia" }
+    });
+    expect(emptySuggest.statusCode).toBe(200);
+    expect(emptySuggest.json().aiEnabled).toBe(false);
+
+    const rawAiKey = "sk-test-secret-key-999999999";
+    const saveRes = await built.app.inject({
+      method: "POST",
+      url: "/api/ai-assistant/config",
+      headers: { cookie: devCookie },
+      payload: { provider: "openai", model: "gpt-4o", apiKey: rawAiKey }
+    });
+    expect(saveRes.statusCode).toBe(201);
+    expect(JSON.stringify(saveRes.json())).not.toContain(rawAiKey);
+
+    const row = await built.dbCtx.db.select().from(aiProviderConfigs).get();
+    expect(row?.encryptedApiKey).not.toContain(rawAiKey);
+
+    const getRes = await built.app.inject({ method: "GET", url: "/api/ai-assistant/config" });
+    expect(getRes.statusCode).toBe(200);
+    expect(getRes.json().configured).toBe(true);
+    expect(JSON.stringify(getRes.json())).not.toContain(rawAiKey);
+
+    const delRes = await built.app.inject({
+      method: "DELETE",
+      url: "/api/ai-assistant/config",
+      headers: { cookie: devCookie }
+    });
+    expect(delRes.statusCode).toBe(200);
+  });
 });

@@ -178,3 +178,14 @@ export const bootstrapRuns = sqliteTable("bootstrap_runs", {
   startedAt: text("started_at").notNull(),
   finishedAt: text("finished_at")
 });
+
+export const aiProviderConfigs = sqliteTable("ai_provider_configs", {
+  id: text("id").primaryKey(),
+  provider: text("provider").notNull(),
+  model: text("model").notNull(),
+  endpoint: text("endpoint"),
+  encryptedApiKey: text("encrypted_api_key").notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull()
+});

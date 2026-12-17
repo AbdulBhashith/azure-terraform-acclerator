@@ -368,5 +368,40 @@ export const api = {
       status: string;
       seededRepos: string[];
       logs: Array<{ stage: string; timestamp: string; message: string }>;
-    }>("/api/bootstrap/start", { method: "POST", body: JSON.stringify(payload) })
+    }>("/api/bootstrap/start", { method: "POST", body: JSON.stringify(payload) }),
+  getAiAssistantConfig: () =>
+    apiRequest<{
+      configured: boolean;
+      config: {
+        id: string;
+        provider: "azure_openai" | "openai" | "anthropic" | "gemini";
+        model: string;
+        endpoint: string | null;
+        updatedAt: string;
+      } | null;
+    }>("/api/ai-assistant/config"),
+  saveAiAssistantConfig: (payload: {
+    provider: "azure_openai" | "openai" | "anthropic" | "gemini";
+    model: string;
+    endpoint?: string;
+    apiKey: string;
+  }) =>
+    apiRequest<{ configured: boolean }>("/api/ai-assistant/config", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  deleteAiAssistantConfig: () =>
+    apiRequest<{ ok: boolean }>("/api/ai-assistant/config", { method: "DELETE" }),
+  suggestWithAi: (payload: {
+    catalogKey: string;
+    prompt: string;
+    environment: string;
+    region: string;
+  }) =>
+    apiRequest<{
+      aiEnabled: boolean;
+      suggestions: Record<string, unknown> | null;
+      rationale?: string;
+      message?: string;
+    }>("/api/ai-assistant/suggest", { method: "POST", body: JSON.stringify(payload) })
 };

@@ -196,6 +196,17 @@ CREATE TABLE IF NOT EXISTS bootstrap_runs (
   started_at TEXT NOT NULL,
   finished_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS ai_provider_configs (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  endpoint TEXT,
+  encrypted_api_key TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;
 
 function bindSqliteParams(params: unknown[]): SQLInputValue[] {
