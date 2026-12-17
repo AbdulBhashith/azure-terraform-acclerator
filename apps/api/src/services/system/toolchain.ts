@@ -1,8 +1,7 @@
 import { execFile } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
 import { promisify } from "node:util";
 import type { ToolchainStatus } from "@tfai/shared";
+import { resolveHclEngineBinary } from "../terraform/hcl-bridge.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -65,14 +64,14 @@ export async function inspectToolchain(options: {
     }
   }
 
-  const candidateEnginePath =
-    options.hclEngineBin ||
-    path.resolve(
-      process.cwd(),
-      "../../engines/hcl-engine/bin",
-      process.platform === "win32" ? "hcl-engine.exe" : "hcl-engine"
-    );
-  const engineBuilt = fs.existsSync(candidateEnginePath);
+  let engineBuilt = false;
+  let enginePath: string | null = null;
+  try {
+    enginePath = resolveHclEngineBinary(options.hclEngineBin);
+    engineBuilt = true;
+  } catch {
+    engineBuilt = false;
+  }
 
   return {
     nodeVersion: process.version,
@@ -96,7 +95,7 @@ export async function inspectToolchain(options: {
     },
     hclEngine: {
       built: engineBuilt,
-      path: engineBuilt ? candidateEnginePath : null
+      path: enginePath
     }
   };
 }
