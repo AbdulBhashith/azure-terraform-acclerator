@@ -273,12 +273,16 @@ export function GitOperationsPage() {
                   onChange={(e) => {
                     const p = e.target.value as GitProviderType;
                     setProvider(p);
-                    setAuthMethod(p === "github" ? "github_app" : "ado_oauth");
+                    setAuthMethod(
+                      p === "github" ? "github_app" : p === "gitea" ? "pat_encrypted" : "ado_oauth"
+                    );
+                    if (p === "gitea" && !baseUrl) setBaseUrl("http://localhost:3000");
                   }}
                   className="input-material mt-1.5 w-full"
                 >
                   <option value="azure_devops">Azure DevOps Repos</option>
                   <option value="github">GitHub / GitHub Enterprise</option>
+                  <option value="gitea">Gitea (Local Docker / Self-Hosted)</option>
                 </select>
               </div>
               <div>
@@ -300,6 +304,8 @@ export function GitOperationsPage() {
                       <option value="oauth">GitHub OAuth Token</option>
                       <option value="pat_encrypted">Fine-grained Token (Encrypted)</option>
                     </>
+                  ) : provider === "gitea" ? (
+                    <option value="pat_encrypted">Gitea Personal Token (Encrypted)</option>
                   ) : (
                     <>
                       <option value="ado_oauth">Entra ID / OAuth Bearer</option>
@@ -347,7 +353,9 @@ export function GitOperationsPage() {
                 ) : (
                   <input
                     id={`${baseId}-project-or-url`}
-                    placeholder="https://api.github.com"
+                    placeholder={
+                      provider === "gitea" ? "http://localhost:3000" : "https://api.github.com"
+                    }
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
                     className="input-material mt-1.5 w-full"

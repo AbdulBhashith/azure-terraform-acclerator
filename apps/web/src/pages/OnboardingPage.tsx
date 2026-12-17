@@ -243,9 +243,11 @@ export function OnboardingPage() {
   const tokenHelperUrl =
     provider === "github"
       ? "https://github.com/settings/tokens/new?scopes=repo,read:org,workflow&description=TFAI+Enterprise+Platform"
-      : organization.trim()
-        ? `https://dev.azure.com/${encodeURIComponent(organization.trim())}/_usersSettings/tokens`
-        : "https://dev.azure.com/";
+      : provider === "gitea"
+        ? `${(baseUrl || "http://localhost:3000").replace(/\/+$/, "")}/user/settings/applications`
+        : organization.trim()
+          ? `https://dev.azure.com/${encodeURIComponent(organization.trim())}/_usersSettings/tokens`
+          : "https://dev.azure.com/";
 
   const initializedRepoCount = blueprints.filter((b) => b.initialized).length;
 
@@ -424,12 +426,13 @@ export function OnboardingPage() {
             </div>
 
             {/* Visual Provider Picker */}
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={() => {
                   setProvider("github");
                   setAuthMethod("pat_encrypted");
+                  setBaseUrl("");
                 }}
                 className="surface-inset flex items-start gap-3 p-4 text-left transition"
                 style={
@@ -449,7 +452,7 @@ export function OnboardingPage() {
                     GitHub / GitHub Enterprise
                   </div>
                   <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                    Auto-discovers your GitHub user &amp; organizations immediately on sign-in.
+                    Auto-discovers your GitHub user &amp; organizations on sign-in.
                   </div>
                 </div>
               </button>
@@ -459,6 +462,7 @@ export function OnboardingPage() {
                 onClick={() => {
                   setProvider("azure_devops");
                   setAuthMethod("pat_encrypted");
+                  setBaseUrl("");
                 }}
                 className="surface-inset flex items-start gap-3 p-4 text-left transition"
                 style={
@@ -475,11 +479,40 @@ export function OnboardingPage() {
                 </div>
                 <div>
                   <div className="text-sm font-semibold text-[var(--text-primary)]">
-                    Azure DevOps Repos &amp; Pipelines
+                    Azure DevOps Repos
                   </div>
                   <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                    Auto-discovers Projects inside your org &amp; integrates native 13-stage YAML
-                    pipelines.
+                    Auto-discovers Projects &amp; native 13-stage YAML pipelines.
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setProvider("gitea");
+                  setAuthMethod("pat_encrypted");
+                  setBaseUrl("http://localhost:3000");
+                }}
+                className="surface-inset flex items-start gap-3 p-4 text-left transition"
+                style={
+                  provider === "gitea"
+                    ? {
+                        borderColor: "var(--accent-primary)",
+                        backgroundColor: "var(--accent-primary-soft)"
+                      }
+                    : {}
+                }
+              >
+                <div className="surface-card flex h-9 w-9 shrink-0 items-center justify-center">
+                  <FolderGit2 className="h-4.5 w-4.5 text-[var(--accent-success)]" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">
+                    Gitea (Local Docker)
+                  </div>
+                  <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                    Full local sandbox testing against Gitea container API v1.
                   </div>
                 </div>
               </button>
@@ -523,7 +556,9 @@ export function OnboardingPage() {
                       htmlFor={`${baseId}-gh-org`}
                       className="block text-xs font-medium text-[var(--text-secondary)]"
                     >
-                      Target GitHub Org (optional — auto-detected)
+                      {provider === "gitea"
+                        ? "Target Gitea Org (optional — auto-detected)"
+                        : "Target GitHub Org (optional — auto-detected)"}
                     </label>
                     <input
                       id={`${baseId}-gh-org`}
@@ -543,7 +578,9 @@ export function OnboardingPage() {
                     >
                       {provider === "github"
                         ? "GitHub Personal / Fine-grained Token *"
-                        : "Azure DevOps Scoped Token / OAuth Bearer *"}
+                        : provider === "gitea"
+                          ? "Gitea Access Token *"
+                          : "Azure DevOps Scoped Token / OAuth Bearer *"}
                     </label>
                     <a
                       href={tokenHelperUrl}
@@ -562,7 +599,9 @@ export function OnboardingPage() {
                     placeholder={
                       provider === "github"
                         ? "ghp_... or github_pat_... (repo, read:org, workflow)"
-                        : "Paste ADO token (Code Read & Write, Project Read)..."
+                        : provider === "gitea"
+                          ? "Paste Gitea API token (all scopes)..."
+                          : "Paste ADO token (Code Read & Write, Project Read)..."
                     }
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
@@ -660,10 +699,14 @@ export function OnboardingPage() {
                   ) : (
                     <div>
                       <label className="block text-xs font-medium text-[var(--text-secondary)]">
-                        Custom GitHub Enterprise API URL
+                        {provider === "gitea"
+                          ? "Gitea Server URL"
+                          : "Custom GitHub Enterprise API URL"}
                       </label>
                       <input
-                        placeholder="https://api.github.com"
+                        placeholder={
+                          provider === "gitea" ? "http://localhost:3000" : "https://api.github.com"
+                        }
                         value={baseUrl}
                         onChange={(e) => setBaseUrl(e.target.value)}
                         className="input-material mt-1 w-full"
@@ -889,7 +932,11 @@ export function OnboardingPage() {
                       {batchProvisionMutation.isPending
                         ? `Creating & Pushing ${selectedBlueprints.length} Repositories...`
                         : `Create & Set Up ${selectedBlueprints.length} Repositories in ${
-                            activeGitConn.provider === "github" ? "GitHub" : "Azure DevOps"
+                            activeGitConn.provider === "github"
+                              ? "GitHub"
+                              : activeGitConn.provider === "gitea"
+                                ? "Gitea"
+                                : "Azure DevOps"
                           }`}
                     </button>
 

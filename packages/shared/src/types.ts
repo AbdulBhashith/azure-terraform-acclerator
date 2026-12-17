@@ -1,6 +1,6 @@
 export type CloudProvider = "azure";
 
-export type GitProviderType = "github" | "azure_devops";
+export type GitProviderType = "github" | "azure_devops" | "gitea";
 
 export type GitAuthMethod = "github_app" | "oauth" | "ado_oauth" | "pat_encrypted";
 

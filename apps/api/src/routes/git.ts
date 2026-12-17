@@ -21,7 +21,7 @@ import { requireRole, type AuthSession } from "../services/security/rbac.js";
 const OAUTH_STATE_COOKIE = "tfai_oauth_state";
 
 const connectGitSchema = z.object({
-  provider: z.enum(["github", "azure_devops"]),
+  provider: z.enum(["github", "azure_devops", "gitea"]),
   authMethod: z.enum(["github_app", "oauth", "ado_oauth", "pat_encrypted"]).default("oauth"),
   organization: z.string().trim().default(""),
   project: z.string().trim().optional().nullable(),
@@ -34,12 +34,16 @@ const updateGitConnSchema = z.object({
   project: z.string().trim().optional().nullable()
 });
 
-function normalizeOrgInput(provider: "github" | "azure_devops", raw: string): string {
+function normalizeOrgInput(provider: "github" | "azure_devops" | "gitea", raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, "");
   if (!trimmed) return "";
   if (provider === "github") {
     const ghMatch = trimmed.match(/^https?:\/\/(?:www\.)?github\.com\/([^/]+)/i);
     return ghMatch ? ghMatch[1] : trimmed;
+  }
+  if (provider === "gitea") {
+    const giteaMatch = trimmed.match(/^https?:\/\/[^/]+\/([^/]+)/i);
+    return giteaMatch ? giteaMatch[1] : trimmed;
   }
   const adoDevMatch = trimmed.match(/^https?:\/\/dev\.azure\.com\/([^/]+)/i);
   if (adoDevMatch) return adoDevMatch[1];
@@ -333,7 +337,11 @@ export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppCo
 
       const baseUrl =
         parsed.data.baseUrl ??
-        (provider === "github" ? "https://api.github.com" : "https://dev.azure.com");
+        (provider === "github"
+          ? "https://api.github.com"
+          : provider === "gitea"
+            ? "http://localhost:3000"
+            : "https://dev.azure.com");
 
       try {
         const adapter = createAdapterFromParams({
@@ -435,7 +443,7 @@ export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppCo
       if (!existing) {
         return reply.code(404).send({ error: "Git connection not found" });
       }
-      const provider = existing.provider as "github" | "azure_devops";
+      const provider = existing.provider as "github" | "azure_devops" | "gitea";
       const nextOrg = parsed.data.organization
         ? normalizeOrgInput(provider, parsed.data.organization)
         : existing.organization;

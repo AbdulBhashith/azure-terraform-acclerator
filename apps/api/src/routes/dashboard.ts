@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { asc, desc, eq } from "drizzle-orm";
-import type { DashboardSummary, EnterpriseRegion, HierarchyLevel, Level3WorkloadKind, UserRole } from "@tfai/shared";
+import type { DashboardSummary, EnterpriseRegion, GitProviderType, HierarchyLevel, Level3WorkloadKind, UserRole } from "@tfai/shared";
 import type { AppDb } from "../db/database.js";
 import {
   auditLogs,
@@ -32,7 +32,7 @@ export function registerDashboardRoutes(app: FastifyInstance, db: AppDb): void {
     return {
       gitConnections: gitRows.map((g) => ({
         id: g.id,
-        provider: g.provider as "github" | "azure_devops",
+        provider: g.provider as GitProviderType,
         authMethod: g.authMethod as "github_app" | "oauth" | "ado_oauth" | "pat_encrypted",
         organization: g.organization,
         project: g.project,
