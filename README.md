@@ -75,7 +75,23 @@ azure-terraform-acclerator/
 
 ---
 
-## Quick Start
+## Run with Docker (Zero Local Dependencies)
+
+Don't have Node.js, Go, or PostgreSQL installed locally? Run the entire stack (PostgreSQL 16 + Go HCL Engine + Fastify API + React Web Console) with one command:
+
+```powershell
+docker compose up --build
+```
+
+Once running:
+- **Web Console:** `http://localhost:5173`
+- **API Server:** `http://localhost:4000`
+
+> **Note:** If port `5432` is already in use on your machine by a local PostgreSQL instance, stop it or change the host port mapping in `docker-compose.yml`.
+
+---
+
+## Quick Start (Local Development)
 
 ```powershell
 # 1. Build the Go HCL AST Engine

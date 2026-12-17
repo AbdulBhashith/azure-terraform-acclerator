@@ -16,5 +16,38 @@ services:
       timeout: 5s
       retries: 5
 
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tfai-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "4000"
+      HOST: "0.0.0.0"
+      NODE_ENV: "production"
+      WEB_ORIGIN: "http://localhost:5173"
+      DB_DIALECT: "postgres"
+      DATABASE_URL: "postgres://tfai:tfai_dev_password@postgres:5432/tfai"
+      HCL_ENGINE_BIN: "/app/engines/hcl-engine/bin/hcl-engine"
+      TFAI_TOKEN_ENCRYPTION_KEY: "${TFAI_TOKEN_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}"
+      TFAI_SESSION_SECRET: "${TFAI_SESSION_SECRET:-replace-with-strong-random-session-secret-min-32-chars}"
+    ports:
+      - "4000:4000"
+    command: ["npm", "--workspace=@tfai/api", "run", "start"]
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tfai-web
+    depends_on:
+      - api
+    ports:
+      - "5173:5173"
+    command: ["npm", "--workspace=@tfai/web", "run", "preview", "--", "--host", "0.0.0.0", "--port", "5173"]
+
 volumes:
   tfai_pg_data:
