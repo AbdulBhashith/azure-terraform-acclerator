@@ -148,6 +148,9 @@ export function registerTerraformRoutes(
       } catch (err) {
         return reply.code(400).send({ error: (err as Error).message });
       }
+      if (existingFiles["README.md"] !== undefined) {
+        delete synthesized.files["README.md"];
+      }
 
       const mergeResult = await mergeHclFiles(
         {

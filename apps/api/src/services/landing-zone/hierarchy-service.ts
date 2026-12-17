@@ -208,6 +208,7 @@ export async function provisionBlueprintRepository(
 
   const existingRepos = await adapter.listRepositories(org, project);
   let repo = existingRepos.find((r) => r.name === blueprint.repoName);
+  let repoJustCreated = false;
   if (!repo) {
     repo = await adapter.createRepository({
       organization: org,
@@ -216,6 +217,7 @@ export async function provisionBlueprintRepository(
       description: blueprint.purpose,
       isPrivate: true
     });
+    repoJustCreated = true;
   }
 
   const repoRef = {
@@ -246,7 +248,8 @@ export async function provisionBlueprintRepository(
     {
       existingFiles,
       proposedFiles,
-      resolutionMode: "safe_merge"
+      resolutionMode: repoJustCreated ? "apply_approved_updates" : "safe_merge",
+      approvedBlockKeys: repoJustCreated ? ["file.README.md"] : undefined
     },
     config.HCL_ENGINE_BIN
   );

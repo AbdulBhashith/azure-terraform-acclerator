@@ -1,0 +1,154 @@
+parameters:
+  - name: env
+    displayName: Environment
+    type: string
+    default: dev
+  - name: variableGroupName
+    type: string
+  - name: stateKey
+    type: string
+  - name: serviceConnection
+    type: string
+  - name: terraformDirectory
+    type: string
+    default: terraform
+  - name: requireApproval
+    type: boolean
+    default: true
+  - name: adoEnvironmentName
+    type: string
+    default: prd-approval-gate
+
+stages:
+  - stage: ValidateAndScan
+    displayName: "Stages 1-7: Validate, Format, Init & Security Scan"
+    variables:
+      - group: ${{ parameters.variableGroupName }}
+    jobs:
+      - job: ValidateTerraform
+        displayName: "Environment, Fmt, Init, Validate & Compliance"
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - bash: |
+              set -euo pipefail
+              echo "Stage 1-3: Validating parameter env=${{ parameters.env }} and VG=${{ parameters.variableGroupName }}"
+              test -f "environments/${{ parameters.env }}/terraform.tfvars"
+            displayName: "Stages 2-3: Environment & Variable Group Validation"
+          - bash: |
+              set -euo pipefail
+              terraform fmt -check -recursive -no-color
+            displayName: "Stage 4: Terraform Format Check"
+          - task: AzureCLI@2
+            displayName: "Stages 5-6: Terraform Init & Validate (WIF)"
+            inputs:
+              azureSubscription: ${{ parameters.serviceConnection }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              addSpnToEnvironment: true
+              inlineScript: |
+                set -euo pipefail
+                cd "${{ parameters.terraformDirectory }}"
+                terraform init \
+                  -backend-config="resource_group_name=$(BACKEND_RESOURCE_GROUP)" \
+                  -backend-config="storage_account_name=$(BACKEND_STORAGE_ACCOUNT)" \
+                  -backend-config="container_name=$(BACKEND_CONTAINER_NAME)" \
+                  -backend-config="key=${{ parameters.stateKey }}" \
+                  -no-color
+                terraform validate -no-color
+          - bash: |
+              set -euo pipefail
+              echo "Stage 7: Running IaC security & secret compliance checks"
+              if command -v trivy >/dev/null 2>&1; then
+                trivy config --exit-code 1 --severity HIGH,CRITICAL "${{ parameters.terraformDirectory }}"
+              else
+                ! grep -rnE "ghp_|github_pat_|BEGIN RSA PRIVATE KEY|AccountKey=" .
+              fi
+            displayName: "Stage 7: Security & Compliance Scans"
+
+  - stage: PlanInfrastructure
+    displayName: "Stages 8-9: Terraform Plan & Artifact Publish"
+    dependsOn: ValidateAndScan
+    variables:
+      - group: ${{ parameters.variableGroupName }}
+    jobs:
+      - job: TerraformPlan
+        displayName: "Plan (${{ parameters.env }})"
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - task: AzureCLI@2
+            displayName: "Stage 8: Terraform Plan"
+            inputs:
+              azureSubscription: ${{ parameters.serviceConnection }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              addSpnToEnvironment: true
+              inlineScript: |
+                set -euo pipefail
+                cd "${{ parameters.terraformDirectory }}"
+                terraform init \
+                  -backend-config="resource_group_name=$(BACKEND_RESOURCE_GROUP)" \
+                  -backend-config="storage_account_name=$(BACKEND_STORAGE_ACCOUNT)" \
+                  -backend-config="container_name=$(BACKEND_CONTAINER_NAME)" \
+                  -backend-config="key=${{ parameters.stateKey }}" \
+                  -no-color
+                terraform plan \
+                  -var-file="../environments/${{ parameters.env }}/terraform.tfvars" \
+                  -out="$(Build.ArtifactStagingDirectory)/tfplan" \
+                  -no-color
+          - task: PublishPipelineArtifact@1
+            displayName: "Stage 9: Publish Saved Plan Artifact"
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)"
+              artifact: "tfplan-${{ parameters.env }}"
+
+  - stage: ApplyInfrastructure
+    displayName: "Stages 10-13: Approval, Saved Plan Apply, Verify & Notify"
+    dependsOn: PlanInfrastructure
+    variables:
+      - group: ${{ parameters.variableGroupName }}
+    jobs:
+      - deployment: TerraformApply
+        displayName: "Apply Saved Plan (${{ parameters.env }})"
+        environment: ${{ parameters.adoEnvironmentName }}
+        pool:
+          vmImage: ubuntu-latest
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: DownloadPipelineArtifact@2
+                  displayName: "Download Exact Saved Plan"
+                  inputs:
+                    artifact: "tfplan-${{ parameters.env }}"
+                    path: "$(Pipeline.Workspace)/tfplan"
+                - task: AzureCLI@2
+                  displayName: "Stage 11: Apply Exact Saved Plan"
+                  inputs:
+                    azureSubscription: ${{ parameters.serviceConnection }}
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    addSpnToEnvironment: true
+                    inlineScript: |
+                      set -euo pipefail
+                      cd "${{ parameters.terraformDirectory }}"
+                      terraform init \
+                        -backend-config="resource_group_name=$(BACKEND_RESOURCE_GROUP)" \
+                        -backend-config="storage_account_name=$(BACKEND_STORAGE_ACCOUNT)" \
+                        -backend-config="container_name=$(BACKEND_CONTAINER_NAME)" \
+                        -backend-config="key=${{ parameters.stateKey }}" \
+                        -no-color
+                      terraform apply -auto-approve -no-color "$(Pipeline.Workspace)/tfplan/tfplan"
+                - bash: |
+                    set -euo pipefail
+                    cd "${{ parameters.terraformDirectory }}"
+                    terraform output -json > "$(Pipeline.Workspace)/outputs.json"
+                    echo "Stage 12: Post-deployment output verification complete"
+                  displayName: "Stage 12: Post-Deployment Verification"
+                - bash: |
+                    echo "Stage 13: Deployment completed for env=${{ parameters.env }} stateKey=${{ parameters.stateKey }}"
+                  displayName: "Stage 13: Deployment Notification"

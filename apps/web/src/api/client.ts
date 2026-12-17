@@ -249,5 +249,64 @@ export const api = {
     apiRequest<{ repository: GitRepoInfo; changedFilesCount: number }>(
       "/api/landing-zones/repositories/provision",
       { method: "POST", body: JSON.stringify(payload) }
+    ),
+  previewPipelineYaml: (payload: {
+    level: string;
+    region: string;
+    workloadKind?: string;
+    application?: string;
+    environments: string[];
+  }) =>
+    apiRequest<{
+      yamlContent: string;
+      pipelineName: string;
+      environmentMappings: Record<
+        string,
+        { variableGroupName: string; stateKey: string; approvalProtected: boolean }
+      >;
+    }>("/api/pipelines/preview", { method: "POST", body: JSON.stringify(payload) }),
+  triggerPipeline: (payload: {
+    gitConnectionId: string;
+    organization?: string;
+    project?: string;
+    repositoryId: string;
+    repositoryName: string;
+    level: string;
+    region: string;
+    workloadKind?: string;
+    application?: string;
+    environment: string;
+    branch: string;
+  }) =>
+    apiRequest<{
+      deploymentId: string;
+      pipelineName: string;
+      variableGroupName: string;
+      stateKey: string;
+      requiresApproval: boolean;
+      run: { runId: string; state: string; url: string };
+    }>("/api/pipelines/trigger", { method: "POST", body: JSON.stringify(payload) }),
+  listDeployments: () =>
+    apiRequest<{
+      deployments: Array<{
+        id: string;
+        pipelineName: string;
+        environmentCode: string;
+        stateKey: string;
+        status: string;
+        triggeredBy: string;
+        startedAt: string;
+        runUrl: string | null;
+      }>;
+    }>("/api/pipelines/deployments"),
+  getDeploymentLogs: (deploymentId: string, gitConnectionId: string) =>
+    apiRequest<{
+      runStatus: { state: string; result: string | null };
+      timeline: Array<{ id: string; name: string; state: string; result: string | null }>;
+      logs: Array<{ stageName: string; text: string }>;
+    }>(
+      `/api/pipelines/deployments/${deploymentId}/logs?gitConnectionId=${encodeURIComponent(
+        gitConnectionId
+      )}`
     )
 };

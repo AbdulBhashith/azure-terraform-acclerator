@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Layout } from "./components/Layout";
 import { DashboardPage } from "./pages/DashboardPage";
+import { DeploymentsPage } from "./pages/DeploymentsPage";
 import { GitOperationsPage } from "./pages/GitOperationsPage";
 import { LandingZonesPage } from "./pages/LandingZonesPage";
 import { ResourceCatalogPage } from "./pages/ResourceCatalogPage";
@@ -42,16 +43,7 @@ export function App() {
               }
             />
             <Route path="git" element={<GitOperationsPage />} />
-            <Route
-              path="deployments"
-              element={
-                <PhasePlaceholderPage
-                  title="Azure DevOps Pipelines & Deployments"
-                  phase="Phase 6"
-                  description="Trigger PL-* deployment pipelines, inspect plans, enforce PRD approval gates, and stream execution logs."
-                />
-              }
-            />
+            <Route path="deployments" element={<DeploymentsPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
         </Routes>
