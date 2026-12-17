@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config/env.js";
 import { buildApp, type BuiltApp } from "./app.js";
@@ -68,7 +69,11 @@ describe("Phase 5 Enterprise Landing Zone Hierarchy (L0–L3 & AI Governance)", 
         expect(files["terraform/main.tf"]).toContain("pol-ai-approved-models");
       }
     }
-  });
+
+    const gwFiles = buildBlueprintFiles({ blueprintKey: "ai-gateway-asia", region: "asia" });
+    expect(gwFiles["terraform/main.tf"]).toContain("avm-res-apimanagement-service");
+    expect(gwFiles["environments/prd/terraform.tfvars"]).toContain('region                  = "asia"');
+  }, 20000);
 
   it("registers Level 3 workload environments with derived naming and state keys", async () => {
     const res = await built.app.inject({
@@ -91,4 +96,128 @@ describe("Phase 5 Enterprise Landing Zone Hierarchy (L0–L3 & AI Governance)", 
     expect(body.derived.variableGroupName).toBe("VG-L3-AI-ML-FORECASTING-ASIA-DEV");
     expect(body.derived.stateKey).toBe("level3/ai-ml/forecasting/asia/dev/infrastructure.tfstate");
   });
+
+  it("batch-initializes enterprise repositories (including shared & AI gateway blueprints) with real commits", async () => {
+    const createdRepos: string[] = [];
+    const commitsByRepo: Record<string, number> = {};
+
+    const srv = http.createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const bodyStr = Buffer.concat(chunks).toString("utf8");
+      const url = new URL(req.url || "/", "http://127.0.0.1");
+      const p = decodeURIComponent(url.pathname);
+      res.setHeader("Content-Type", "application/json");
+
+      if (p === "/gh/user") {
+        res.end(JSON.stringify({ id: 1, login: "ent-owner", html_url: "https://github.com/ent-owner" }));
+        return;
+      }
+      if (p === "/gh/user/orgs") {
+        res.end(JSON.stringify([{ id: 2, login: "ent-org", url: "https://api.github.com/orgs/ent-org" }]));
+        return;
+      }
+      if (p === "/gh/orgs/ent-org/repos" && req.method === "GET") {
+        res.end(JSON.stringify([]));
+        return;
+      }
+      if (p === "/gh/orgs/ent-org/repos" && req.method === "POST") {
+        const parsed = JSON.parse(bodyStr) as { name: string };
+        createdRepos.push(parsed.name);
+        res.statusCode = 201;
+        res.end(
+          JSON.stringify({
+            id: 100 + createdRepos.length,
+            name: parsed.name,
+            full_name: `ent-org/${parsed.name}`,
+            default_branch: "main",
+            html_url: `https://github.com/ent-org/${parsed.name}`,
+            private: true
+          })
+        );
+        return;
+      }
+      const repoMatch = p.match(/^\/gh\/repos\/ent-org\/([^/]+)(\/.*)$/);
+      if (repoMatch) {
+        const repoName = repoMatch[1];
+        const sub = repoMatch[2];
+        if (sub === "/git/ref/heads/main") {
+          res.end(JSON.stringify({ object: { sha: "sha-main" } }));
+          return;
+        }
+        if (sub === "/git/commits/sha-main") {
+          res.end(JSON.stringify({ sha: "sha-main", tree: { sha: "tree-empty" } }));
+          return;
+        }
+        if (sub === "/git/trees/tree-empty") {
+          res.end(JSON.stringify({ tree: [] }));
+          return;
+        }
+        if (sub === "/git/blobs" && req.method === "POST") {
+          res.statusCode = 201;
+          res.end(JSON.stringify({ sha: `blob-${crypto.randomBytes(3).toString("hex")}` }));
+          return;
+        }
+        if (sub === "/git/trees" && req.method === "POST") {
+          res.statusCode = 201;
+          res.end(JSON.stringify({ sha: "tree-new" }));
+          return;
+        }
+        if (sub === "/git/commits" && req.method === "POST") {
+          commitsByRepo[repoName] = (commitsByRepo[repoName] ?? 0) + 1;
+          res.statusCode = 201;
+          res.end(JSON.stringify({ sha: "commit-abc1234", html_url: "https://github.com/c" }));
+          return;
+        }
+        if (sub === "/git/refs/heads/main" && req.method === "PATCH") {
+          res.end(JSON.stringify({ ref: "refs/heads/main", object: { sha: "commit-abc1234" } }));
+          return;
+        }
+      }
+      res.statusCode = 404;
+      res.end(JSON.stringify({ message: `Unhandled mock ${req.method} ${p}` }));
+    });
+
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const addr = srv.address() as { port: number };
+      const connRes = await built.app.inject({
+        method: "POST",
+        url: "/api/git/connections",
+        headers: { cookie: adminCookie },
+        payload: {
+          provider: "github",
+          authMethod: "pat_encrypted",
+          organization: "ent-org",
+          baseUrl: `http://127.0.0.1:${addr.port}/gh`,
+          token: "ghp_batchProvisionToken1234"
+        }
+      });
+      expect(connRes.statusCode).toBe(201);
+      const connId = connRes.json().connection.id as string;
+
+      const batchRes = await built.app.inject({
+        method: "POST",
+        url: "/api/landing-zones/repositories/provision-batch",
+        headers: { cookie: adminCookie },
+        payload: {
+          gitConnectionId: connId,
+          blueprintKeys: ["shared-avm", "shared-pipelines", "ai-gateway-asia"],
+          createPullRequest: false
+        }
+      });
+      expect(batchRes.statusCode).toBe(201);
+      const batch = batchRes.json();
+      expect(batch.succeededCount).toBe(3);
+      expect(batch.failedCount).toBe(0);
+      expect(createdRepos).toEqual([
+        "azure-shared-avm-enterprise-modules",
+        "azure-shared-pipeline-templates",
+        "azure-platform-ai-gateway-asia"
+      ]);
+      expect(commitsByRepo["azure-platform-ai-gateway-asia"]).toBe(1);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  }, 20000);
 });

@@ -35,6 +35,7 @@ export function SettingsPage() {
   const loginMutation = useMutation({
     mutationFn: api.createSession,
     onSuccess: () => {
+      sessionStorage.removeItem("tfai_manual_signout");
       setErrorMsg(null);
       void qc.invalidateQueries({ queryKey: ["session"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
@@ -45,6 +46,7 @@ export function SettingsPage() {
   const logoutMutation = useMutation({
     mutationFn: api.clearSession,
     onSuccess: () => {
+      sessionStorage.setItem("tfai_manual_signout", "1");
       void qc.invalidateQueries({ queryKey: ["session"] });
     }
   });

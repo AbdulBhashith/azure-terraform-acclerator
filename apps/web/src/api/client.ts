@@ -88,6 +88,10 @@ export const api = {
     }),
   listAuditLogs: () => apiRequest<{ logs: AuditLogEntry[] }>("/api/audit-logs"),
   listGitConnections: () => apiRequest<{ connections: GitConnectionSummary[] }>("/api/git/connections"),
+  getGitAuthCapabilities: () =>
+    apiRequest<{ githubOAuthConfigured: boolean; adoOAuthConfigured: boolean }>(
+      "/api/git/auth-capabilities"
+    ),
   startGitOAuth: (provider: GitProviderType, org?: string) =>
     apiRequest<{ authorizeUrl: string }>(
       `/api/git/oauth/${provider}/start${org ? `?org=${encodeURIComponent(org)}` : ""}`
@@ -95,15 +99,22 @@ export const api = {
   connectGit: (payload: {
     provider: GitProviderType;
     authMethod: GitAuthMethod;
-    organization: string;
+    organization?: string;
     project?: string;
     baseUrl?: string;
     token: string;
   }) =>
-    apiRequest<{ connection: GitConnectionSummary; validation: GitConnectionValidationResult }>(
-      "/api/git/connections",
-      { method: "POST", body: JSON.stringify(payload) }
-    ),
+    apiRequest<{
+      connection: GitConnectionSummary;
+      validation: GitConnectionValidationResult;
+      discoveredOrganizations?: GitOrgInfo[];
+      discoveredProjects?: GitProjectInfo[];
+    }>("/api/git/connections", { method: "POST", body: JSON.stringify(payload) }),
+  updateGitConnection: (id: string, payload: { organization?: string; project?: string | null }) =>
+    apiRequest<{ connection: GitConnectionSummary }>(`/api/git/connections/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload)
+    }),
   validateGitConnection: (id: string) =>
     apiRequest<{ validation: GitConnectionValidationResult }>(`/api/git/connections/${id}/validate`, {
       method: "POST"
@@ -245,12 +256,41 @@ export const api = {
   provisionBlueprintRepo: (payload: {
     gitConnectionId: string;
     blueprintKey: string;
+    organization?: string;
+    project?: string;
     createPullRequest?: boolean;
   }) =>
     apiRequest<{ repository: GitRepoInfo; changedFilesCount: number }>(
       "/api/landing-zones/repositories/provision",
       { method: "POST", body: JSON.stringify(payload) }
     ),
+  provisionBatchRepos: (payload: {
+    gitConnectionId: string;
+    blueprintKeys: string[];
+    organization?: string;
+    project?: string;
+    createPullRequest?: boolean;
+    storageAccountName?: string;
+    federatedSubject?: string;
+  }) =>
+    apiRequest<{
+      results: Array<{
+        blueprintKey: string;
+        repoName: string;
+        hierarchyLevel: string;
+        status: "created" | "synced" | "failed";
+        changedFilesCount: number;
+        repoUrl?: string;
+        commitSha?: string;
+        pullRequestUrl?: string;
+        error?: string;
+      }>;
+      succeededCount: number;
+      failedCount: number;
+    }>("/api/landing-zones/repositories/provision-batch", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
   previewPipelineYaml: (payload: {
     level: string;
     region: string;

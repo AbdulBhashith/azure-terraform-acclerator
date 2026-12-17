@@ -353,3 +353,26 @@ pre.code-block {
   border: 1px solid #262c36;
   border-radius: 0.625rem;
 }
+
+/* Container-responsive form grids inside Terraform Studio */
+.studio-form-container {
+  container-type: inline-size;
+}
+
+.studio-fields-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+@container (min-width: 560px) {
+  .studio-fields-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 920px) {
+  .studio-fields-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -6,28 +6,51 @@ import {
   CheckCircle2,
   Cloud,
   ExternalLink,
+  FolderGit2,
   FolderPlus,
   GitBranch,
   KeyRound,
+  Layers,
   Play,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
-  Trash2
+  Trash2,
+  XCircle
 } from "lucide-react";
 import type { GitAuthMethod, GitProviderType } from "@tfai/shared";
 import { api } from "../api/client";
 
-type WizardStep = "git" | "azure" | "ai" | "ready";
+type WizardStep = "git" | "azure" | "ai";
+
+interface BatchRepoResult {
+  blueprintKey: string;
+  repoName: string;
+  hierarchyLevel: string;
+  status: "created" | "synced" | "failed";
+  changedFilesCount: number;
+  repoUrl?: string;
+  commitSha?: string;
+  pullRequestUrl?: string;
+  error?: string;
+}
+
+const CORE_KEYS = ["shared-avm", "shared-pipelines", "level0", "level1"];
+const HUB_KEYS = ["level2-americas", "level2-asia", "level2-australia"];
+const GATEWAY_KEYS = ["ai-gateway-americas", "ai-gateway-asia", "ai-gateway-australia"];
 
 export function OnboardingPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const baseId = useId();
   const [searchParams, setSearchParams] = useSearchParams();
-  const stepParam = (searchParams.get("step") as WizardStep | null) ?? "git";
+  const stepParam = searchParams.get("step");
+  const initialStep: WizardStep =
+    stepParam === "azure" || stepParam === "ai" ? stepParam : "git";
 
-  const [activeStep, setActiveStep] = useState<WizardStep>(stepParam);
+  const [activeStep, setActiveStep] = useState<WizardStep>(initialStep);
   useEffect(() => {
-    if (["git", "azure", "ai", "ready"].includes(stepParam)) {
+    if (stepParam === "git" || stepParam === "azure" || stepParam === "ai") {
       setActiveStep(stepParam);
     }
   }, [stepParam]);
@@ -38,6 +61,10 @@ export function OnboardingPage() {
   };
 
   const gitQuery = useQuery({ queryKey: ["git-connections"], queryFn: api.listGitConnections });
+  const authCapsQuery = useQuery({
+    queryKey: ["git-auth-capabilities"],
+    queryFn: api.getGitAuthCapabilities
+  });
   const azureQuery = useQuery({ queryKey: ["azure-status"], queryFn: api.getAzureStatus });
   const aiConfigQuery = useQuery({
     queryKey: ["ai-assistant-config"],
@@ -49,12 +76,22 @@ export function OnboardingPage() {
   });
   const runsQuery = useQuery({ queryKey: ["bootstrap-runs"], queryFn: api.listBootstrapRuns });
 
-  const [provider, setProvider] = useState<GitProviderType>("azure_devops");
-  const [authMethod, setAuthMethod] = useState<GitAuthMethod>("ado_oauth");
+  const [provider, setProvider] = useState<GitProviderType>("github");
+  const [authMethod, setAuthMethod] = useState<GitAuthMethod>("pat_encrypted");
   const [organization, setOrganization] = useState("");
   const [project, setProject] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [token, setToken] = useState("");
+  const [showAdvancedGit, setShowAdvancedGit] = useState(false);
+
+  const [selectedConnId, setSelectedConnId] = useState("");
+  const [selectedBlueprints, setSelectedBlueprints] = useState<string[]>([
+    ...CORE_KEYS,
+    ...HUB_KEYS,
+    ...GATEWAY_KEYS
+  ]);
+  const [createPullRequests, setCreatePullRequests] = useState(false);
+  const [batchResults, setBatchResults] = useState<BatchRepoResult[] | null>(null);
 
   const [tenantId, setTenantId] = useState("");
   const [subscriptionId, setSubscriptionId] = useState("");
@@ -73,17 +110,38 @@ export function OnboardingPage() {
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const connections = gitQuery.data?.connections ?? [];
-  const activeGitConn = connections[0];
+  const activeGitConn = connections.find((c) => c.id === selectedConnId) ?? connections[0];
   const az = azureQuery.data;
   const aiCfg = aiConfigQuery.data;
+  const blueprints = hierarchyQuery.data?.blueprints ?? [];
+
+  const orgsQuery = useQuery({
+    queryKey: ["git-orgs", activeGitConn?.id],
+    queryFn: () => api.listGitOrgs(activeGitConn!.id),
+    enabled: Boolean(activeGitConn?.id)
+  });
+
+  const projectsQuery = useQuery({
+    queryKey: ["git-projects", activeGitConn?.id, activeGitConn?.organization],
+    queryFn: () => api.listGitProjects(activeGitConn!.id, activeGitConn!.organization),
+    enabled: Boolean(activeGitConn?.id && activeGitConn.provider === "azure_devops")
+  });
+
+  const oauthAvailable =
+    provider === "github"
+      ? Boolean(authCapsQuery.data?.githubOAuthConfigured)
+      : Boolean(authCapsQuery.data?.adoOAuthConfigured);
 
   const connectGitMutation = useMutation({
     mutationFn: api.connectGit,
     onSuccess: (res) => {
       setToken("");
+      setSelectedConnId(res.connection.id);
       setBanner({
         kind: "ok",
-        text: `${res.validation.message} — ready to initialize repositories or proceed to Terraform Studio.`
+        text: `${res.validation.message} (${res.connection.organization}${
+          res.connection.project ? ` / ${res.connection.project}` : ""
+        }). Select repositories below and click Setup!`
       });
       void qc.invalidateQueries({ queryKey: ["git-connections"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
@@ -94,6 +152,17 @@ export function OnboardingPage() {
     }
   });
 
+  const updateConnMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: { organization?: string; project?: string | null } }) =>
+      api.updateGitConnection(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["git-connections"] });
+      void qc.invalidateQueries({ queryKey: ["git-projects"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (e: Error) => setBanner({ kind: "err", text: e.message })
+  });
+
   const oauthStartMutation = useMutation({
     mutationFn: ({ p, org }: { p: GitProviderType; org?: string }) => api.startGitOAuth(p, org),
     onSuccess: (res) => {
@@ -102,12 +171,16 @@ export function OnboardingPage() {
     onError: (e: Error) => setBanner({ kind: "err", text: e.message })
   });
 
-  const provisionRepoMutation = useMutation({
-    mutationFn: api.provisionBlueprintRepo,
+  const batchProvisionMutation = useMutation({
+    mutationFn: api.provisionBatchRepos,
     onSuccess: (res) => {
+      setBatchResults(res.results);
       setBanner({
-        kind: "ok",
-        text: `Initialized '${res.repository.name}' (${res.changedFilesCount} files committed)`
+        kind: res.failedCount === 0 ? "ok" : "err",
+        text:
+          res.failedCount === 0
+            ? `Successfully set up ${res.succeededCount} repositories in your ${activeGitConn?.provider} account.`
+            : `Set up ${res.succeededCount} repositories (${res.failedCount} failed — see per-repository details below).`
       });
       void qc.invalidateQueries({ queryKey: ["landing-zone-hierarchy"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
@@ -161,288 +234,749 @@ export function OnboardingPage() {
     }
   });
 
-  const steps: Array<{
-    key: WizardStep;
-    num: number;
-    title: string;
-    badge: string;
-    done: boolean;
-  }> = [
-    { key: "git", num: 1, title: "Connect GitHub / ADO", badge: "Primary", done: connections.length > 0 },
-    { key: "azure", num: 2, title: "Azure Subscription", badge: "Optional", done: (az?.connections.length ?? 0) > 0 },
-    { key: "ai", num: 3, title: "AI Provider API Key", badge: "Optional", done: Boolean(aiCfg?.configured) },
-    { key: "ready", num: 4, title: "Launch Studio", badge: "Ready", done: connections.length > 0 }
-  ];
+  function toggleBlueprint(key: string) {
+    setSelectedBlueprints((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  }
 
-  const coreBlueprints = (hierarchyQuery.data?.blueprints ?? []).filter((b) =>
-    ["shared-avm", "shared-pipelines", "level0", "level1"].includes(b.key)
-  );
+  const tokenHelperUrl =
+    provider === "github"
+      ? "https://github.com/settings/tokens/new?scopes=repo,read:org,workflow&description=TFAI+Enterprise+Platform"
+      : organization.trim()
+        ? `https://dev.azure.com/${encodeURIComponent(organization.trim())}/_usersSettings/tokens`
+        : "https://dev.azure.com/";
+
+  const initializedRepoCount = blueprints.filter((b) => b.initialized).length;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-editorial text-3xl font-medium tracking-tight" style={{ color: "var(--text-primary)" }}>
-          Platform Setup Wizard
-        </h1>
-        <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
-          Connect <strong>Azure DevOps</strong> or <strong>GitHub</strong> first to initialize
-          enterprise repositories. Azure Subscription and AI API Keys are optional.
-        </p>
-      </div>
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+        <div>
+          <h1 className="font-editorial text-3xl font-medium tracking-tight text-[var(--text-primary)]">
+            Quick Platform Onboarding
+          </h1>
+          <p className="mt-1.5 max-w-3xl text-sm text-[var(--text-secondary)]">
+            1. Authenticate with GitHub or Azure DevOps · 2. Select Organization &amp; Click Setup to
+            create all enterprise repositories with baseline Terraform, AVM wrappers &amp; pipelines.
+          </p>
+        </div>
 
-      <div className="grid gap-3 sm:grid-cols-4" role="tablist" aria-label="Onboarding steps">
-        {steps.map((s) => (
+        {connections.length > 0 && (
           <button
-            key={s.key}
             type="button"
-            role="tab"
-            aria-selected={activeStep === s.key}
-            onClick={() => setStep(s.key)}
-            className="surface-card p-3.5 text-left transition"
-            style={
-              activeStep === s.key
-                ? { borderColor: "var(--accent-primary)", backgroundColor: "var(--bg-surface)" }
-                : { opacity: 0.85 }
-            }
+            onClick={() => navigate("/workloads")}
+            className="btn-primary"
           >
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold" style={{ color: "var(--text-muted)" }}>
-                Step {s.num}
-              </span>
-              <span
-                className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
-                style={{
-                  backgroundColor: s.done
-                    ? "var(--accent-success-soft)"
-                    : s.badge === "Primary"
-                      ? "var(--accent-warm-soft)"
-                      : "var(--bg-surface-subtle)",
-                  color: s.done
-                    ? "var(--accent-success)"
-                    : s.badge === "Primary"
-                      ? "var(--accent-warm)"
-                      : "var(--text-muted)"
-                }}
-              >
-                {s.done ? "Configured" : s.badge}
-              </span>
-            </div>
-            <div className="mt-1.5 text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
-              {s.title}
-            </div>
+            Open Terraform Studio <ArrowRight className="h-4 w-4" />
           </button>
-        ))}
+        )}
+      </header>
+
+      <div className="grid gap-3 sm:grid-cols-3" role="tablist" aria-label="Onboarding steps">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeStep === "git"}
+          onClick={() => setStep("git")}
+          className="surface-card p-4 text-left transition"
+          style={
+            activeStep === "git"
+              ? { borderColor: "var(--accent-primary)", backgroundColor: "var(--bg-surface)" }
+              : { opacity: 0.85 }
+          }
+        >
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-muted)]">Step 1 · Primary</span>
+            <span
+              className="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase"
+              style={{
+                backgroundColor:
+                  connections.length > 0 ? "var(--accent-success-soft)" : "var(--accent-warm-soft)",
+                color: connections.length > 0 ? "var(--accent-success)" : "var(--accent-warm)"
+              }}
+            >
+              {connections.length > 0
+                ? `${connections.length} Account${connections.length > 1 ? "s" : ""} Connected`
+                : "Required"}
+            </span>
+          </div>
+          <div className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
+            Authenticate &amp; Setup All Repos
+          </div>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeStep === "azure"}
+          onClick={() => setStep("azure")}
+          className="surface-card p-4 text-left transition"
+          style={
+            activeStep === "azure"
+              ? { borderColor: "var(--accent-primary)", backgroundColor: "var(--bg-surface)" }
+              : { opacity: 0.85 }
+          }
+        >
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-muted)]">Step 2 · Optional</span>
+            <span
+              className="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase"
+              style={{
+                backgroundColor:
+                  (az?.connections.length ?? 0) > 0
+                    ? "var(--accent-success-soft)"
+                    : "var(--bg-surface-subtle)",
+                color:
+                  (az?.connections.length ?? 0) > 0
+                    ? "var(--accent-success)"
+                    : "var(--text-muted)"
+              }}
+            >
+              {(az?.connections.length ?? 0) > 0 ? "Linked" : "Optional"}
+            </span>
+          </div>
+          <div className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
+            Azure Subscription &amp; Remote State
+          </div>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeStep === "ai"}
+          onClick={() => setStep("ai")}
+          className="surface-card p-4 text-left transition"
+          style={
+            activeStep === "ai"
+              ? { borderColor: "var(--accent-primary)", backgroundColor: "var(--bg-surface)" }
+              : { opacity: 0.85 }
+          }
+        >
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-muted)]">Step 3 · Optional</span>
+            <span
+              className="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase"
+              style={{
+                backgroundColor: aiCfg?.configured
+                  ? "var(--accent-purple-soft)"
+                  : "var(--bg-surface-subtle)",
+                color: aiCfg?.configured ? "var(--accent-purple)" : "var(--text-muted)"
+              }}
+            >
+              {aiCfg?.configured ? aiCfg.config?.provider : "Optional"}
+            </span>
+          </div>
+          <div className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
+            AI Provider API Key
+          </div>
+        </button>
       </div>
 
       {banner && (
         <div
-          className="surface-card px-4 py-3 text-sm"
+          role={banner.kind === "err" ? "alert" : "status"}
+          className="surface-card flex items-center gap-2.5 px-4 py-3 text-sm"
           style={{
             borderColor: banner.kind === "ok" ? "var(--accent-success)" : "var(--accent-danger)",
-            backgroundColor: banner.kind === "ok" ? "var(--accent-success-soft)" : "var(--accent-danger-soft)",
+            backgroundColor:
+              banner.kind === "ok" ? "var(--accent-success-soft)" : "var(--accent-danger-soft)",
             color: banner.kind === "ok" ? "var(--accent-success)" : "var(--accent-danger)"
           }}
         >
-          {banner.text}
+          {banner.kind === "ok" ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          ) : (
+            <XCircle className="h-4 w-4 shrink-0" />
+          )}
+          <span>{banner.text}</span>
         </div>
       )}
 
       {activeStep === "git" && (
-        <div className="grid gap-6 lg:grid-cols-12">
-          <section className="surface-card space-y-4 p-6 lg:col-span-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <GitBranch className="h-5 w-5" style={{ color: "var(--accent-primary)" }} />
-                <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-                  1. Connect Azure DevOps or GitHub
+        <div className="space-y-6">
+          {/* Card 1: Easy Authenticate */}
+          <section className="surface-card p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Step 1A · Authenticate GitHub or Azure DevOps
                 </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Choose your platform below and authenticate once. Your credentials stay encrypted
+                  with AES-256-GCM on the backend and are used to create &amp; push repositories.
+                </p>
               </div>
+              {activeGitConn && (
+                <div
+                  className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium"
+                  style={{
+                    borderColor: "var(--accent-success)",
+                    backgroundColor: "var(--accent-success-soft)",
+                    color: "var(--accent-success)"
+                  }}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Connected: {activeGitConn.provider} · {activeGitConn.organization}
+                  {activeGitConn.project ? ` / ${activeGitConn.project}` : ""}
+                </div>
+              )}
+            </div>
+
+            {/* Visual Provider Picker */}
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={() => oauthStartMutation.mutate({ p: provider, org: organization || undefined })}
-                className="btn-secondary text-xs"
+                onClick={() => {
+                  setProvider("github");
+                  setAuthMethod("pat_encrypted");
+                }}
+                className="surface-inset flex items-start gap-3 p-4 text-left transition"
+                style={
+                  provider === "github"
+                    ? {
+                        borderColor: "var(--accent-primary)",
+                        backgroundColor: "var(--accent-primary-soft)"
+                      }
+                    : {}
+                }
               >
-                <ExternalLink className="h-3.5 w-3.5" /> OAuth Sign In
+                <div className="surface-card flex h-9 w-9 shrink-0 items-center justify-center">
+                  <GitBranch className="h-4.5 w-4.5 text-[var(--accent-primary)]" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">
+                    GitHub / GitHub Enterprise
+                  </div>
+                  <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                    Auto-discovers your GitHub user &amp; organizations immediately on sign-in.
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setProvider("azure_devops");
+                  setAuthMethod("pat_encrypted");
+                }}
+                className="surface-inset flex items-start gap-3 p-4 text-left transition"
+                style={
+                  provider === "azure_devops"
+                    ? {
+                        borderColor: "var(--accent-primary)",
+                        backgroundColor: "var(--accent-primary-soft)"
+                      }
+                    : {}
+                }
+              >
+                <div className="surface-card flex h-9 w-9 shrink-0 items-center justify-center">
+                  <Layers className="h-4.5 w-4.5 text-[var(--accent-primary)]" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">
+                    Azure DevOps Repos &amp; Pipelines
+                  </div>
+                  <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                    Auto-discovers Projects inside your org &amp; integrates native 13-stage YAML
+                    pipelines.
+                  </div>
+                </div>
               </button>
             </div>
 
             <form
-              className="space-y-3"
+              className="mt-5 space-y-4 border-t border-[var(--border-subtle)] pt-5"
               onSubmit={(e) => {
                 e.preventDefault();
                 connectGitMutation.mutate({
                   provider,
                   authMethod,
-                  organization,
-                  project: project || undefined,
-                  baseUrl: baseUrl || undefined,
+                  organization: organization.trim() || undefined,
+                  project: project.trim() || undefined,
+                  baseUrl: baseUrl.trim() || undefined,
                   token
                 });
               }}
             >
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-                    Git Provider
-                  </label>
-                  <select
-                    value={provider}
-                    onChange={(e) => {
-                      const p = e.target.value as GitProviderType;
-                      setProvider(p);
-                      setAuthMethod(p === "github" ? "github_app" : "ado_oauth");
-                    }}
-                    className="input-material mt-1 w-full"
-                  >
-                    <option value="azure_devops">Azure DevOps Repos</option>
-                    <option value="github">GitHub / GitHub Enterprise</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-                    Auth Method
-                  </label>
-                  <select
-                    value={authMethod}
-                    onChange={(e) => setAuthMethod(e.target.value as GitAuthMethod)}
-                    className="input-material mt-1 w-full"
-                  >
-                    {provider === "github" ? (
-                      <>
-                        <option value="github_app">GitHub App Token</option>
-                        <option value="oauth">GitHub OAuth Token</option>
-                        <option value="pat_encrypted">Fine-grained Token</option>
-                      </>
-                    ) : (
-                      <>
-                        <option value="ado_oauth">Entra OAuth Bearer</option>
-                        <option value="pat_encrypted">Scoped ADO Token</option>
-                      </>
-                    )}
-                  </select>
-                </div>
-              </div>
+              <div className="grid gap-4 md:grid-cols-12">
+                {provider === "azure_devops" ? (
+                  <div className="md:col-span-4">
+                    <label
+                      htmlFor={`${baseId}-ado-org`}
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      Azure DevOps Organization or URL *
+                    </label>
+                    <input
+                      id={`${baseId}-ado-org`}
+                      required
+                      placeholder="my-org or https://dev.azure.com/my-org"
+                      value={organization}
+                      onChange={(e) => setOrganization(e.target.value)}
+                      className="input-material mt-1.5 w-full"
+                    />
+                  </div>
+                ) : (
+                  <div className="md:col-span-4">
+                    <label
+                      htmlFor={`${baseId}-gh-org`}
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      Target GitHub Org (optional — auto-detected)
+                    </label>
+                    <input
+                      id={`${baseId}-gh-org`}
+                      placeholder="Leave blank to auto-detect org / user"
+                      value={organization}
+                      onChange={(e) => setOrganization(e.target.value)}
+                      className="input-material mt-1.5 w-full"
+                    />
+                  </div>
+                )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-                    Organization / Owner
-                  </label>
+                <div className="md:col-span-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor={`${baseId}-token`}
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      {provider === "github"
+                        ? "GitHub Personal / Fine-grained Token *"
+                        : "Azure DevOps Scoped Token / OAuth Bearer *"}
+                    </label>
+                    <a
+                      href={tokenHelperUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+                    >
+                      Generate token <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
                   <input
+                    id={`${baseId}-token`}
+                    type="password"
                     required
-                    placeholder={provider === "github" ? "my-org" : "my-ado-org"}
-                    value={organization}
-                    onChange={(e) => setOrganization(e.target.value)}
-                    className="input-material mt-1 w-full"
+                    autoComplete="off"
+                    placeholder={
+                      provider === "github"
+                        ? "ghp_... or github_pat_... (repo, read:org, workflow)"
+                        : "Paste ADO token (Code Read & Write, Project Read)..."
+                    }
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    className="input-material mt-1.5 w-full font-mono"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-                    {provider === "azure_devops" ? "ADO Project" : "Custom API URL (optional)"}
-                  </label>
-                  {provider === "azure_devops" ? (
-                    <input
-                      placeholder="Platform-LandingZones"
-                      value={project}
-                      onChange={(e) => setProject(e.target.value)}
-                      className="input-material mt-1 w-full"
-                    />
-                  ) : (
-                    <input
-                      placeholder="https://api.github.com"
-                      value={baseUrl}
-                      onChange={(e) => setBaseUrl(e.target.value)}
-                      className="input-material mt-1 w-full"
-                    />
-                  )}
+
+                <div className="flex items-end gap-2 md:col-span-3">
+                  <button
+                    type="submit"
+                    disabled={connectGitMutation.isPending}
+                    className="btn-primary w-full"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    {connectGitMutation.isPending ? "Authenticating..." : "Authenticate & Connect"}
+                  </button>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Access Token (encrypted AES-256-GCM server-side)
-                </label>
-                <input
-                  type="password"
-                  required
-                  autoComplete="off"
-                  placeholder="Paste token..."
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  className="input-material mt-1 w-full"
-                />
-              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  {oauthAvailable ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        oauthStartMutation.mutate({
+                          p: provider,
+                          org: organization || undefined
+                        })
+                      }
+                      className="btn-secondary"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                      Authenticate with {provider === "github" ? "GitHub OAuth" : "Microsoft Entra ID"}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      Want 1-click browser OAuth redirect instead? Configure{" "}
+                      <code className="font-mono">
+                        {provider === "github"
+                          ? "GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET"
+                          : "ADO_CLIENT_ID / ADO_CLIENT_SECRET"}
+                      </code>{" "}
+                      in <code className="font-mono">.env</code>.
+                    </span>
+                  )}
+                </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                <button
-                  type="submit"
-                  disabled={connectGitMutation.isPending}
-                  className="btn-primary"
-                >
-                  {connectGitMutation.isPending ? "Validating..." : "Validate & Connect Git"}
-                </button>
                 <button
                   type="button"
-                  onClick={() => setStep("azure")}
-                  className="btn-secondary"
+                  onClick={() => setShowAdvancedGit((v) => !v)}
+                  className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
-                  Next: Optional Azure Sub <ArrowRight className="h-3.5 w-3.5" />
+                  {showAdvancedGit ? "Hide advanced options" : "Advanced options (Enterprise URL / Auth type)"}
                 </button>
               </div>
+
+              {showAdvancedGit && (
+                <div className="surface-inset grid gap-3 p-4 sm:grid-cols-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                      Auth Mechanism
+                    </label>
+                    <select
+                      value={authMethod}
+                      onChange={(e) => setAuthMethod(e.target.value as GitAuthMethod)}
+                      className="input-material mt-1 w-full"
+                    >
+                      {provider === "github" ? (
+                        <>
+                          <option value="pat_encrypted">Personal / Fine-grained Token</option>
+                          <option value="github_app">GitHub App Installation Token</option>
+                          <option value="oauth">GitHub OAuth Token</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="pat_encrypted">Scoped ADO Token</option>
+                          <option value="ado_oauth">Entra OAuth Bearer</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
+                  {provider === "azure_devops" ? (
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                        Initial ADO Project (optional)
+                      </label>
+                      <input
+                        placeholder="Auto-selected if blank"
+                        value={project}
+                        onChange={(e) => setProject(e.target.value)}
+                        className="input-material mt-1 w-full"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                        Custom GitHub Enterprise API URL
+                      </label>
+                      <input
+                        placeholder="https://api.github.com"
+                        value={baseUrl}
+                        onChange={(e) => setBaseUrl(e.target.value)}
+                        className="input-material mt-1 w-full"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </form>
           </section>
 
-          <section className="surface-card space-y-4 p-6 lg:col-span-6">
-            <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-              Initialize Core Enterprise Repositories
-            </h2>
-            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              Once connected, initialize the shared AVM wrapper, pipeline template, and Level 0/1
-              repositories directly in your Git organization.
-            </p>
-            <div className="space-y-2.5">
-              {coreBlueprints.map((bp) => (
-                <div
-                  key={bp.key}
-                  className="surface-inset flex items-center justify-between p-3 text-xs"
-                >
-                  <div>
-                    <div className="font-mono font-semibold" style={{ color: "var(--text-primary)" }}>
-                      {bp.repoName}
-                    </div>
-                    <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      {bp.hierarchyLevel}
-                    </div>
-                  </div>
-                  {bp.initialized ? (
-                    <span
-                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium"
-                      style={{
-                        backgroundColor: "var(--accent-success-soft)",
-                        color: "var(--accent-success)"
-                      }}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Initialized
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!activeGitConn || provisionRepoMutation.isPending}
-                      onClick={() =>
-                        provisionRepoMutation.mutate({
-                          gitConnectionId: activeGitConn!.id,
-                          blueprintKey: bp.key,
-                          createPullRequest: true
+          {/* Card 2: Select Discovered Org/Project & 1-Click Initialize ALL Enterprise Repos */}
+          <section className="surface-card space-y-5 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Step 1B · One-Click Enterprise Repository Setup ({initializedRepoCount}/{blueprints.length} ready)
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Automatically creates every selected CAF repository in your authenticated account
+                  and commits the pinned AVM wrappers, shared 13-stage YAML pipelines, and L0–L2 /
+                  AI Gateway templates.
+                </p>
+              </div>
+
+              {connections.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Active Git Connection"
+                    value={activeGitConn?.id ?? ""}
+                    onChange={(e) => setSelectedConnId(e.target.value)}
+                    className="input-material !min-h-[2rem] !py-1 !text-xs"
+                  >
+                    {connections.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.provider}: {c.organization}
+                      </option>
+                    ))}
+                  </select>
+
+                  {activeGitConn && (orgsQuery.data?.organizations.length ?? 0) > 0 && (
+                    <select
+                      aria-label="Target Organization"
+                      value={activeGitConn.organization}
+                      onChange={(e) =>
+                        updateConnMutation.mutate({
+                          id: activeGitConn.id,
+                          payload: { organization: e.target.value }
                         })
                       }
-                      className="btn-primary text-xs"
+                      className="input-material !min-h-[2rem] !py-1 !text-xs"
                     >
-                      <FolderPlus className="h-3.5 w-3.5" /> Initialize
-                    </button>
+                      {orgsQuery.data!.organizations.map((o) => (
+                        <option key={o.id} value={o.name}>
+                          Org: {o.name}
+                        </option>
+                      ))}
+                    </select>
                   )}
+
+                  {activeGitConn?.provider === "azure_devops" &&
+                    (projectsQuery.data?.projects.length ?? 0) > 0 && (
+                      <select
+                        aria-label="Target Azure DevOps Project"
+                        value={activeGitConn.project ?? ""}
+                        onChange={(e) =>
+                          updateConnMutation.mutate({
+                            id: activeGitConn.id,
+                            payload: { project: e.target.value || null }
+                          })
+                        }
+                        className="input-material !min-h-[2rem] !py-1 !text-xs"
+                      >
+                        <option value="">Select ADO Project...</option>
+                        {projectsQuery.data!.projects.map((p) => (
+                          <option key={p.id} value={p.name}>
+                            Project: {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                 </div>
-              ))}
+              )}
             </div>
+
+            {!activeGitConn ? (
+              <div className="surface-inset p-6 text-center text-xs text-[var(--text-muted)]">
+                Authenticate with GitHub or Azure DevOps in <strong>Step 1A</strong> above to
+                unlock one-click repository initialization.
+              </div>
+            ) : (
+              <>
+                {/* Presets & Strategy Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-[var(--text-muted)]">Presets:</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBlueprints([...CORE_KEYS])}
+                      className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
+                    >
+                      Core Foundation (4)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBlueprints([...CORE_KEYS, ...HUB_KEYS])}
+                      className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
+                    >
+                      Core + Regional Hubs (7)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedBlueprints([...CORE_KEYS, ...HUB_KEYS, ...GATEWAY_KEYS])
+                      }
+                      className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
+                    >
+                      Full Enterprise Fleet (10)
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-4 text-xs">
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
+                      <input
+                        type="radio"
+                        name="init-mode"
+                        checked={!createPullRequests}
+                        onChange={() => setCreatePullRequests(false)}
+                      />
+                      <span>Commit directly to main</span>
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
+                      <input
+                        type="radio"
+                        name="init-mode"
+                        checked={createPullRequests}
+                        onChange={() => setCreatePullRequests(true)}
+                      />
+                      <span>Open PR per repo</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Blueprint Checklist Grid */}
+                <div className="grid gap-2.5 md:grid-cols-2">
+                  {blueprints.map((bp) => {
+                    const checked = selectedBlueprints.includes(bp.key);
+                    return (
+                      <label
+                        key={bp.key}
+                        className="surface-inset flex cursor-pointer items-start justify-between gap-3 p-3 text-xs transition"
+                        style={
+                          checked
+                            ? {
+                                borderColor: "var(--accent-primary)",
+                                backgroundColor: "var(--bg-surface)"
+                              }
+                            : { opacity: 0.72 }
+                        }
+                      >
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleBlueprint(bp.key)}
+                            className="mt-0.5"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+                                {bp.repoName}
+                              </span>
+                              <span className="rounded bg-[var(--bg-surface-subtle)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                                {bp.hierarchyLevel}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
+                              {bp.purpose}
+                            </p>
+                          </div>
+                        </div>
+
+                        {bp.initialized ? (
+                          <span
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                            style={{
+                              backgroundColor: "var(--accent-success-soft)",
+                              color: "var(--accent-success)"
+                            }}
+                          >
+                            <CheckCircle2 className="h-3 w-3" /> Ready
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
+                            New
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {/* Primary 1-Click Batch Execute */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={
+                        selectedBlueprints.length === 0 || batchProvisionMutation.isPending
+                      }
+                      onClick={() =>
+                        batchProvisionMutation.mutate({
+                          gitConnectionId: activeGitConn.id,
+                          blueprintKeys: selectedBlueprints,
+                          organization: activeGitConn.organization,
+                          project: activeGitConn.project ?? undefined,
+                          createPullRequest: createPullRequests
+                        })
+                      }
+                      className="btn-primary"
+                    >
+                      <FolderPlus className="h-4 w-4" />
+                      {batchProvisionMutation.isPending
+                        ? `Creating & Pushing ${selectedBlueprints.length} Repositories...`
+                        : `Create & Set Up ${selectedBlueprints.length} Repositories in ${
+                            activeGitConn.provider === "github" ? "GitHub" : "Azure DevOps"
+                          }`}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setStep("azure")}
+                      className="btn-secondary"
+                    >
+                      Optional: Azure / AI Key <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate("/workloads")}
+                    className="btn-secondary"
+                  >
+                    <FolderGit2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                    Jump to Terraform Studio
+                  </button>
+                </div>
+
+                {/* Live Batch Execution Report */}
+                {batchResults && (
+                  <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      Repository Initialization Results
+                    </div>
+                    <div className="grid gap-2 md:grid-cols-2">
+                      {batchResults.map((r) => (
+                        <div
+                          key={r.blueprintKey}
+                          className="surface-inset flex items-center justify-between gap-2 p-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              {r.status === "failed" ? (
+                                <XCircle className="h-3.5 w-3.5 shrink-0 text-[var(--accent-danger)]" />
+                              ) : (
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent-success)]" />
+                              )}
+                              <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+                                {r.repoName}
+                              </span>
+                            </div>
+                            {r.error ? (
+                              <div className="mt-1 text-[11px] text-[var(--accent-danger)]">
+                                {r.error}
+                              </div>
+                            ) : (
+                              <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                                {r.status === "created"
+                                  ? `${r.changedFilesCount} files pushed`
+                                  : "Already up to date"}
+                                {r.commitSha ? ` · ${r.commitSha.slice(0, 7)}` : ""}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {r.pullRequestUrl && (
+                              <a
+                                href={r.pullRequestUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+                              >
+                                PR <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                            {r.repoUrl && (
+                              <a
+                                href={r.repoUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+                              >
+                                Repo <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </section>
         </div>
       )}
@@ -452,13 +986,10 @@ export function OnboardingPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Cloud className="h-5 w-5" style={{ color: "var(--accent-primary)" }} />
-              <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-                2. Azure Subscription &amp; Level 0 State Backend
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                Step 2 · Azure Subscription &amp; Level 0 State Backend
               </h2>
-              <span
-                className="rounded px-2 py-0.5 text-[11px]"
-                style={{ backgroundColor: "var(--bg-surface-subtle)", color: "var(--text-secondary)" }}
-              >
+              <span className="rounded bg-[var(--bg-surface-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
                 Optional — configure now or later
               </span>
             </div>
@@ -470,17 +1001,17 @@ export function OnboardingPage() {
           <div className="surface-inset flex items-center gap-2 px-4 py-2.5 text-xs">
             {az?.authenticated ? (
               <>
-                <CheckCircle2 className="h-4 w-4" style={{ color: "var(--accent-success)" }} />
-                <span style={{ color: "var(--accent-success)" }}>
+                <CheckCircle2 className="h-4 w-4 text-[var(--accent-success)]" />
+                <span className="text-[var(--accent-success)]">
                   Azure CLI active: {az.account?.name} ({az.account?.id})
                 </span>
               </>
             ) : (
               <>
-                <ShieldAlert className="h-4 w-4" style={{ color: "var(--accent-warning)" }} />
-                <span style={{ color: "var(--text-secondary)" }}>
-                  Not required to generate Terraform code or open PRs. Link a subscription when ready
-                  for live Azure Level 0 bootstrap or deployments.
+                <ShieldAlert className="h-4 w-4 text-[var(--accent-warning)]" />
+                <span className="text-[var(--text-secondary)]">
+                  Not required to generate Terraform code or push PRs. Link a subscription when
+                  ready for live Azure Level 0 backend bootstrap.
                 </span>
               </>
             )}
@@ -488,7 +1019,7 @@ export function OnboardingPage() {
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              <label className="block text-xs font-medium text-[var(--text-secondary)]">
                 Tenant ID (Optional)
               </label>
               <input
@@ -499,7 +1030,7 @@ export function OnboardingPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              <label className="block text-xs font-medium text-[var(--text-secondary)]">
                 Subscription ID (Optional)
               </label>
               <input
@@ -510,7 +1041,7 @@ export function OnboardingPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              <label className="block text-xs font-medium text-[var(--text-secondary)]">
                 Subscription Label
               </label>
               <input
@@ -524,7 +1055,7 @@ export function OnboardingPage() {
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              <label className="block text-xs font-medium text-[var(--text-secondary)]">
                 Backend Storage Account
               </label>
               <input
@@ -534,7 +1065,7 @@ export function OnboardingPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              <label className="block text-xs font-medium text-[var(--text-secondary)]">
                 Primary Region
               </label>
               <input
@@ -543,7 +1074,7 @@ export function OnboardingPage() {
                 className="input-material mt-1 w-full"
               />
             </div>
-            <label className="flex items-center gap-2 pt-6 text-xs" style={{ color: "var(--text-secondary)" }}>
+            <label className="flex items-center gap-2 pt-6 text-xs text-[var(--text-secondary)]">
               <input
                 type="checkbox"
                 checked={executeLiveApply}
@@ -593,14 +1124,14 @@ export function OnboardingPage() {
           </div>
 
           {(runsQuery.data?.runs.length ?? 0) > 0 && (
-            <div className="space-y-2 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
-              <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
+            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">
                 Bootstrap History
               </div>
               {runsQuery.data!.runs.slice(0, 3).map((r) => (
                 <div key={r.id} className="surface-inset p-3 text-xs">
-                  <span className="font-mono" style={{ color: "var(--accent-primary)" }}>{r.stage}</span> —{" "}
-                  <span className="uppercase" style={{ color: "var(--accent-success)" }}>{r.status}</span>
+                  <span className="font-mono text-[var(--accent-primary)]">{r.stage}</span> —{" "}
+                  <span className="uppercase text-[var(--accent-success)]">{r.status}</span>
                 </div>
               ))}
             </div>
@@ -612,17 +1143,17 @@ export function OnboardingPage() {
         <section className="surface-card space-y-5 p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <KeyRound className="h-5 w-5" style={{ color: "var(--accent-purple)" }} />
-              <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-                3. AI Provider API Key (Optional)
+              <KeyRound className="h-5 w-5 text-[var(--accent-purple)]" />
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                Step 3 · AI Provider API Key (Optional)
               </h2>
             </div>
-            <button type="button" onClick={() => setStep("ready")} className="btn-secondary">
-              Skip for now <ArrowRight className="h-3.5 w-3.5" />
+            <button type="button" onClick={() => navigate("/workloads")} className="btn-primary">
+              <Sparkles className="h-3.5 w-3.5" /> Open Terraform Studio
             </button>
           </div>
 
-          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          <p className="text-xs text-[var(--text-secondary)]">
             Standard AVM Terraform generation and Go HCL AST merging are deterministic and require{" "}
             <strong>no AI key</strong>. Add an encrypted API key below only if you want optional
             AI-assisted property recommendations in Terraform Studio.
@@ -631,21 +1162,23 @@ export function OnboardingPage() {
           {aiCfg?.configured && aiCfg.config && (
             <div
               className="surface-inset flex items-center justify-between px-4 py-3 text-xs"
-              style={{ borderColor: "var(--accent-purple)", backgroundColor: "var(--accent-purple-soft)" }}
+              style={{
+                borderColor: "var(--accent-purple)",
+                backgroundColor: "var(--accent-purple-soft)"
+              }}
             >
               <div>
-                <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                <span className="font-semibold text-[var(--text-primary)]">
                   Active AI Provider: {aiCfg.config.provider}
                 </span>
-                <span className="ml-3 font-mono" style={{ color: "var(--text-secondary)" }}>
+                <span className="ml-3 font-mono text-[var(--text-secondary)]">
                   Model: {aiCfg.config.model}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => deleteAiMutation.mutate()}
-                className="inline-flex items-center gap-1 font-medium"
-                style={{ color: "var(--accent-danger)" }}
+                className="inline-flex items-center gap-1 font-medium text-[var(--accent-danger)]"
               >
                 <Trash2 className="h-3.5 w-3.5" /> Remove Key
               </button>
@@ -666,7 +1199,7 @@ export function OnboardingPage() {
           >
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">
                   AI Provider
                 </label>
                 <select
@@ -691,7 +1224,7 @@ export function OnboardingPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">
                   Model / Deployment Name
                 </label>
                 <input
@@ -702,7 +1235,7 @@ export function OnboardingPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">
                   Endpoint URL {aiProvider === "azure_openai" ? "(Required)" : "(Optional)"}
                 </label>
                 <input
@@ -716,7 +1249,7 @@ export function OnboardingPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              <label className="block text-xs font-medium text-[var(--text-secondary)]">
                 API Key (encrypted AES-256-GCM at rest)
               </label>
               <input
@@ -734,58 +1267,11 @@ export function OnboardingPage() {
               <button type="submit" disabled={saveAiMutation.isPending} className="btn-primary">
                 Encrypt &amp; Save AI Key
               </button>
-              <button type="button" onClick={() => setStep("ready")} className="btn-secondary">
-                Continue →
+              <button type="button" onClick={() => navigate("/workloads")} className="btn-secondary">
+                Launch Terraform Studio →
               </button>
             </div>
           </form>
-        </section>
-      )}
-
-      {activeStep === "ready" && (
-        <section className="surface-card space-y-5 p-6">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5" style={{ color: "var(--accent-success)" }} />
-            <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-              Ready to Generate &amp; Deploy
-            </h2>
-          </div>
-          <div className="grid gap-3 text-xs sm:grid-cols-3">
-            <div className="surface-inset p-4">
-              <div style={{ color: "var(--text-muted)" }}>Git Provider (Primary)</div>
-              <div className="mt-1 font-semibold" style={{ color: "var(--text-primary)" }}>
-                {activeGitConn
-                  ? `${activeGitConn.provider}: ${activeGitConn.organization}`
-                  : "Not connected yet"}
-              </div>
-            </div>
-            <div className="surface-inset p-4">
-              <div style={{ color: "var(--text-muted)" }}>Azure Subscription (Optional)</div>
-              <div className="mt-1 font-semibold" style={{ color: "var(--text-primary)" }}>
-                {(az?.connections.length ?? 0) > 0 ? "Linked" : "Skipped (configure anytime)"}
-              </div>
-            </div>
-            <div className="surface-inset p-4">
-              <div style={{ color: "var(--text-muted)" }}>AI Code Assist (Optional)</div>
-              <div className="mt-1 font-semibold" style={{ color: "var(--text-primary)" }}>
-                {aiCfg?.configured
-                  ? `${aiCfg.config?.provider} (${aiCfg.config?.model})`
-                  : "Disabled (AVM deterministic mode)"}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => navigate("/workloads")} className="btn-primary">
-              Open Terraform Studio →
-            </button>
-            <button type="button" onClick={() => navigate("/ai-landing-zone")} className="btn-secondary">
-              Configure AI Landing Zone →
-            </button>
-            <button type="button" onClick={() => navigate("/landing-zones")} className="btn-secondary">
-              Manage L0–L3 Repositories →
-            </button>
-          </div>
         </section>
       )}
     </div>

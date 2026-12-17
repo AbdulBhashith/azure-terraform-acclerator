@@ -23,11 +23,30 @@ const OAUTH_STATE_COOKIE = "tfai_oauth_state";
 const connectGitSchema = z.object({
   provider: z.enum(["github", "azure_devops"]),
   authMethod: z.enum(["github_app", "oauth", "ado_oauth", "pat_encrypted"]).default("oauth"),
-  organization: z.string().trim().min(1),
+  organization: z.string().trim().default(""),
   project: z.string().trim().optional().nullable(),
   baseUrl: z.string().trim().url().optional(),
   token: z.string().trim().min(4)
 });
+
+const updateGitConnSchema = z.object({
+  organization: z.string().trim().min(1).optional(),
+  project: z.string().trim().optional().nullable()
+});
+
+function normalizeOrgInput(provider: "github" | "azure_devops", raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (provider === "github") {
+    const ghMatch = trimmed.match(/^https?:\/\/(?:www\.)?github\.com\/([^/]+)/i);
+    return ghMatch ? ghMatch[1] : trimmed;
+  }
+  const adoDevMatch = trimmed.match(/^https?:\/\/dev\.azure\.com\/([^/]+)/i);
+  if (adoDevMatch) return adoDevMatch[1];
+  const adoVsMatch = trimmed.match(/^https?:\/\/([^/.]+)\.visualstudio\.com/i);
+  if (adoVsMatch) return adoVsMatch[1];
+  return trimmed;
+}
 
 const createRepoSchema = z.object({
   organization: z.string().trim().min(1),
@@ -90,6 +109,12 @@ function handleGitError(reply: FastifyReply, err: unknown) {
 }
 
 export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppConfig): void {
+  // 0. Non-sensitive auth capabilities for guided onboarding
+  app.get("/api/git/auth-capabilities", async () => ({
+    githubOAuthConfigured: Boolean(config.GITHUB_CLIENT_ID && config.GITHUB_CLIENT_SECRET),
+    adoOAuthConfigured: Boolean(config.ADO_CLIENT_ID && config.ADO_CLIENT_SECRET)
+  }));
+
   // 1. OAuth Web Flow initiation & callback
   app.get<{ Params: { provider: string }; Querystring: { org?: string } }>(
     "/api/git/oauth/:provider/start",
@@ -215,7 +240,7 @@ export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppCo
         createdAt: now,
         updatedAt: now
       });
-      return reply.redirect(`${config.WEB_ORIGIN}/git?connected=github`);
+      return reply.redirect(`${config.WEB_ORIGIN}/onboarding?step=git&connected=github`);
     }
 
     if (provider === "azure_devops") {
@@ -264,7 +289,7 @@ export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppCo
         createdAt: now,
         updatedAt: now
       });
-      return reply.redirect(`${config.WEB_ORIGIN}/git?connected=azure_devops`);
+      return reply.redirect(`${config.WEB_ORIGIN}/onboarding?step=git&connected=azure_devops`);
     }
 
     return reply.code(400).send({ error: `Unsupported OAuth provider '${provider}'` });
@@ -298,7 +323,14 @@ export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppCo
       if (!parsed.success) {
         return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "Invalid payload" });
       }
-      const { provider, authMethod, organization, project, token } = parsed.data;
+      const { provider, authMethod, token } = parsed.data;
+      const requestedOrg = normalizeOrgInput(provider, parsed.data.organization);
+      if (provider === "azure_devops" && !requestedOrg) {
+        return reply.code(400).send({
+          error: "Azure DevOps organization name (e.g. 'my-org' or https://dev.azure.com/my-org) is required."
+        });
+      }
+
       const baseUrl =
         parsed.data.baseUrl ??
         (provider === "github" ? "https://api.github.com" : "https://dev.azure.com");
@@ -308,10 +340,23 @@ export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppCo
           provider,
           authMethod,
           token,
-          organization,
+          organization: requestedOrg,
           baseUrl
         });
         const validation = await adapter.validateConnection();
+        const discoveredOrganizations = await adapter.listOrganizations().catch(() => []);
+        const organization =
+          requestedOrg ||
+          discoveredOrganizations[0]?.name ||
+          validation.authenticatedIdentity;
+
+        const discoveredProjects =
+          provider === "azure_devops" && organization
+            ? await adapter.listProjects(organization).catch(() => [])
+            : [];
+        const project =
+          parsed.data.project?.trim() || discoveredProjects[0]?.name || null;
+
         const now = new Date().toISOString();
         const id = crypto.randomUUID();
         const encrypted = encryptSecret(token, config.resolvedEncryptionKey);
@@ -321,7 +366,7 @@ export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppCo
           provider,
           authMethod,
           organization,
-          project: project ?? null,
+          project,
           baseUrl,
           encryptedTokenPayload: encrypted,
           scopesJson: JSON.stringify(validation.scopes),
@@ -338,7 +383,7 @@ export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppCo
           targetType: "git_connection",
           targetId: id,
           outcome: "success",
-          details: { provider, organization, authMethod, identity: validation.authenticatedIdentity },
+          details: { provider, organization, project, authMethod, identity: validation.authenticatedIdentity },
           request
         });
 
@@ -348,27 +393,74 @@ export function registerGitRoutes(app: FastifyInstance, db: AppDb, config: AppCo
             provider,
             authMethod,
             organization,
-            project: project ?? null,
+            project,
             baseUrl,
             scopes: validation.scopes,
             status: "connected",
             lastValidatedAt: now,
             createdAt: now
           },
-          validation
+          validation,
+          discoveredOrganizations,
+          discoveredProjects
         });
       } catch (err) {
         await recordAuditLog(db, {
           session,
           action: "git.connection.create",
           targetType: "git_connection",
-          targetId: organization,
+          targetId: requestedOrg || provider,
           outcome: "error",
           details: { provider, message: (err as Error).message },
           request
         });
         return handleGitError(reply, err);
       }
+    }
+  );
+
+  app.patch<{ Params: { id: string } }>(
+    "/api/git/connections/:id",
+    { preHandler: requireRole("platform_engineer") },
+    async (request, reply) => {
+      const parsed = updateGitConnSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "Invalid payload" });
+      }
+      const existing = await db
+        .select()
+        .from(gitConnections)
+        .where(eq(gitConnections.id, request.params.id))
+        .get();
+      if (!existing) {
+        return reply.code(404).send({ error: "Git connection not found" });
+      }
+      const provider = existing.provider as "github" | "azure_devops";
+      const nextOrg = parsed.data.organization
+        ? normalizeOrgInput(provider, parsed.data.organization)
+        : existing.organization;
+      const nextProject =
+        parsed.data.project !== undefined ? parsed.data.project : existing.project;
+      const now = new Date().toISOString();
+      await db
+        .update(gitConnections)
+        .set({ organization: nextOrg, project: nextProject ?? null, updatedAt: now })
+        .where(eq(gitConnections.id, existing.id));
+
+      return {
+        connection: {
+          id: existing.id,
+          provider: existing.provider,
+          authMethod: existing.authMethod,
+          organization: nextOrg,
+          project: nextProject ?? null,
+          baseUrl: existing.baseUrl,
+          scopes: JSON.parse(existing.scopesJson) as string[],
+          status: existing.status,
+          lastValidatedAt: existing.lastValidatedAt,
+          createdAt: existing.createdAt
+        }
+      };
     }
   );
 

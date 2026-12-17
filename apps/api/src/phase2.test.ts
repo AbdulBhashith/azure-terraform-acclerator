@@ -408,4 +408,56 @@ describe("Phase 2 Git Integration: GitHub & Azure DevOps Adapters", () => {
       }
     ]);
   });
+
+  it("reports auth capabilities, auto-discovers GitHub orgs when blank, normalizes ADO URLs, and updates org/project", async () => {
+    const capsRes = await built.app.inject({ method: "GET", url: "/api/git/auth-capabilities" });
+    expect(capsRes.statusCode).toBe(200);
+    expect(capsRes.json()).toEqual({
+      githubOAuthConfigured: false,
+      adoOAuthConfigured: false
+    });
+
+    const ghAuto = await built.app.inject({
+      method: "POST",
+      url: "/api/git/connections",
+      headers: { cookie: adminCookie },
+      payload: {
+        provider: "github",
+        authMethod: "pat_encrypted",
+        organization: "",
+        baseUrl: `${baseUrl}/gh`,
+        token: "ghp_autoDiscoverToken1234"
+      }
+    });
+    expect(ghAuto.statusCode).toBe(201);
+    expect(ghAuto.json().connection.organization).toBe("octo-admin");
+    expect(
+      ghAuto.json().discoveredOrganizations.map((o: { name: string }) => o.name)
+    ).toEqual(expect.arrayContaining(["octo-admin", "enterprise-azure"]));
+
+    const adoUrl = await built.app.inject({
+      method: "POST",
+      url: "/api/git/connections",
+      headers: { cookie: adminCookie },
+      payload: {
+        provider: "azure_devops",
+        authMethod: "pat_encrypted",
+        organization: "https://dev.azure.com/myorg/",
+        baseUrl: `${baseUrl}/ado`,
+        token: "ado-auto-project-token"
+      }
+    });
+    expect(adoUrl.statusCode).toBe(201);
+    expect(adoUrl.json().connection.organization).toBe("myorg");
+    expect(adoUrl.json().connection.project).toBe("CloudPlatform");
+
+    const patchRes = await built.app.inject({
+      method: "PATCH",
+      url: `/api/git/connections/${ghAuto.json().connection.id}`,
+      headers: { cookie: adminCookie },
+      payload: { organization: "https://github.com/octo-admin" }
+    });
+    expect(patchRes.statusCode).toBe(200);
+    expect(patchRes.json().connection.organization).toBe("octo-admin");
+  });
 });

@@ -19,6 +19,7 @@ import {
   workloads
 } from "../../db/schema.js";
 import { resolveRepoRoot } from "../catalog/catalog-service.js";
+import { synthesizeRegionalAiGateway } from "../ai-lz/ai-lz-service.js";
 import { resolveGitAdapter } from "../git/factory.js";
 import { mergeHclFiles } from "../terraform/hcl-bridge.js";
 import { validateTerraformWorkspace } from "../terraform/validator.js";
@@ -179,6 +180,21 @@ export function buildBlueprintFiles(params: {
     files["README.md"] =
       `# azure-level2-${region}\n\nLevel 2 Regional Foundation Hub Networking for ${region} (${loc}).\nState Key: \`level2/${region}/network/terraform.tfstate\`\n`;
     return files;
+  }
+
+  if (params.blueprintKey.startsWith("ai-gateway-")) {
+    const region = params.region as RegionalZone;
+    const loc = REGION_AZURE_LOCATIONS[region][0];
+    return synthesizeRegionalAiGateway({
+      region,
+      azureLocation: loc,
+      environment: "prd",
+      apimSku: "StandardV2_1",
+      vnetMode: "Internal",
+      tokensPerMinuteQuota: 120000,
+      approvedModels: ["gpt-4o", "gpt-4o-mini"],
+      costCenter: `CC-AI-PLATFORM-${region.toUpperCase()}`
+    }).files;
   }
 
   throw new Error(`No blueprint template registered for '${params.blueprintKey}'`);
@@ -357,6 +373,90 @@ export async function provisionBlueprintRepository(
     pullRequest: prInfo,
     changedFilesCount: changedFiles.length
   };
+}
+
+export interface BatchProvisionItemResult {
+  blueprintKey: string;
+  repoName: string;
+  hierarchyLevel: HierarchyLevel;
+  status: "created" | "synced" | "failed";
+  changedFilesCount: number;
+  repoUrl?: string;
+  commitSha?: string;
+  pullRequestUrl?: string;
+  error?: string;
+}
+
+export async function provisionBatchBlueprintRepositories(
+  db: AppDb,
+  config: AppConfig,
+  params: {
+    gitConnectionId: string;
+    blueprintKeys: string[];
+    organization?: string;
+    project?: string;
+    createPullRequest?: boolean;
+    storageAccountName?: string;
+    federatedSubject?: string;
+  }
+): Promise<{
+  results: BatchProvisionItemResult[];
+  succeededCount: number;
+  failedCount: number;
+}> {
+  const blueprints = getEnterpriseHierarchyBlueprints();
+  const uniqueKeys = [...new Set(params.blueprintKeys)];
+  const results: BatchProvisionItemResult[] = [];
+
+  for (const key of uniqueKeys) {
+    const bp = blueprints.find((b) => b.key === key);
+    if (!bp) {
+      results.push({
+        blueprintKey: key,
+        repoName: key,
+        hierarchyLevel: "shared",
+        status: "failed",
+        changedFilesCount: 0,
+        error: `Unknown blueprint '${key}'`
+      });
+      continue;
+    }
+
+    try {
+      const res = await provisionBlueprintRepository(db, config, {
+        gitConnectionId: params.gitConnectionId,
+        blueprintKey: key,
+        organization: params.organization,
+        project: params.project,
+        createPullRequest: params.createPullRequest ?? false,
+        storageAccountName: params.storageAccountName,
+        federatedSubject: params.federatedSubject
+      });
+      results.push({
+        blueprintKey: key,
+        repoName: res.repository.name,
+        hierarchyLevel: bp.hierarchyLevel,
+        status: res.changedFilesCount > 0 ? "created" : "synced",
+        changedFilesCount: res.changedFilesCount,
+        repoUrl: res.repository.url,
+        commitSha: res.commitSha || undefined,
+        pullRequestUrl: res.pullRequest?.url
+      });
+    } catch (err) {
+      results.push({
+        blueprintKey: key,
+        repoName: bp.repoName,
+        hierarchyLevel: bp.hierarchyLevel,
+        status: "failed",
+        changedFilesCount: 0,
+        error: (err as Error).message
+      });
+    }
+  }
+
+  const succeededCount = results.filter((r) => r.status !== "failed").length;
+  const failedCount = results.length - succeededCount;
+  return { results, succeededCount, failedCount };
 }
 
 export async function registerWorkloadWithEnvironment(

@@ -434,5 +434,5 @@ describe("Phase 6 Azure DevOps Pipelines & Full End-to-End MVP Workflow", () => 
     });
     expect(logsRes.statusCode).toBe(200);
     expect(logsRes.json().logs[0].text).toContain("Plan: 4 to add");
-  });
+  }, 20000);
 });

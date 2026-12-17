@@ -6,6 +6,7 @@ import type { AppDb } from "../db/database.js";
 import { landingZoneRepositories, workloadEnvironments, workloads } from "../db/schema.js";
 import {
   getEnterpriseHierarchyBlueprints,
+  provisionBatchBlueprintRepositories,
   provisionBlueprintRepository,
   registerWorkloadWithEnvironment
 } from "../services/landing-zone/hierarchy-service.js";
@@ -18,6 +19,16 @@ const provisionSchema = z.object({
   organization: z.string().optional(),
   project: z.string().optional(),
   createPullRequest: z.boolean().default(true),
+  storageAccountName: z.string().optional(),
+  federatedSubject: z.string().optional()
+});
+
+const batchProvisionSchema = z.object({
+  gitConnectionId: z.string().min(1),
+  blueprintKeys: z.array(z.string().min(1)).min(1).max(20),
+  organization: z.string().optional(),
+  project: z.string().optional(),
+  createPullRequest: z.boolean().default(false),
   storageAccountName: z.string().optional(),
   federatedSubject: z.string().optional()
 });
@@ -81,6 +92,37 @@ export function registerLandingZoneRoutes(
           targetId: res.repository.name,
           outcome: "success",
           details: { blueprintKey: parsed.data.blueprintKey, changedFilesCount: res.changedFilesCount },
+          request
+        });
+        return reply.code(201).send(res);
+      } catch (err) {
+        return reply.code(400).send({ error: (err as Error).message });
+      }
+    }
+  );
+
+  app.post(
+    "/api/landing-zones/repositories/provision-batch",
+    { preHandler: requireRole("platform_engineer") },
+    async (request, reply) => {
+      const session = (request as typeof request & { authSession?: AuthSession }).authSession!;
+      const parsed = batchProvisionSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "Invalid payload" });
+      }
+      try {
+        const res = await provisionBatchBlueprintRepositories(db, config, parsed.data);
+        await recordAuditLog(db, {
+          session,
+          action: "landing_zone.repository.provision_batch",
+          targetType: "repository_batch",
+          targetId: parsed.data.gitConnectionId,
+          outcome: res.failedCount === 0 ? "success" : "error",
+          details: {
+            requestedCount: parsed.data.blueprintKeys.length,
+            succeededCount: res.succeededCount,
+            failedCount: res.failedCount
+          },
           request
         });
         return reply.code(201).send(res);
