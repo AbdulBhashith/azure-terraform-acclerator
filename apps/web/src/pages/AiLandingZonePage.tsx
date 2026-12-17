@@ -1,13 +1,40 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Cpu, Network, ShieldCheck } from "lucide-react";
+import { Bot, CheckCircle2, Cpu, FileCode2, Network, ShieldCheck, Sparkles } from "lucide-react";
 import { REGION_AZURE_LOCATIONS, type RegionalZone } from "@tfai/shared";
 import { api } from "../api/client";
 
 type TabMode = "gateway" | "agent" | "traditional";
 
+const TAB_ITEMS: Array<{
+  id: TabMode;
+  label: string;
+  subtitle: string;
+  icon: typeof Network;
+}> = [
+  {
+    id: "gateway",
+    label: "Regional AI Gateways",
+    subtitle: "APIM v2 + Token Rate Limits",
+    icon: Network
+  },
+  {
+    id: "agent",
+    label: "AI Agent Landing Zone",
+    subtitle: "Foundry + Agent Runtime",
+    icon: Bot
+  },
+  {
+    id: "traditional",
+    label: "Traditional AI / ML",
+    subtitle: "AML + Foundry + AI Search",
+    icon: Cpu
+  }
+];
+
 export function AiLandingZonePage() {
   const qc = useQueryClient();
+  const baseId = useId();
   const baselinesQuery = useQuery({ queryKey: ["ai-baselines"], queryFn: api.getAiBaselines });
   const gitQuery = useQuery({ queryKey: ["git-connections"], queryFn: api.listGitConnections });
 
@@ -44,6 +71,10 @@ export function AiLandingZonePage() {
     mutationFn: api.previewAiGateway,
     onSuccess: (res) => {
       setPreviewFiles(res.mergeResult.mergedFiles);
+      const firstFile = Object.keys(res.mergeResult.mergedFiles)[0];
+      if (firstFile && !res.mergeResult.mergedFiles[selectedFile]) {
+        setSelectedFile(firstFile);
+      }
       setMetaSummary({
         repoName: res.derivedNames.repositoryName,
         stateKey: res.derivedNames.stateKey,
@@ -71,6 +102,10 @@ export function AiLandingZonePage() {
     mutationFn: api.previewAgentLz,
     onSuccess: (res) => {
       setPreviewFiles(res.mergeResult.mergedFiles);
+      const firstFile = Object.keys(res.mergeResult.mergedFiles)[0];
+      if (firstFile && !res.mergeResult.mergedFiles[selectedFile]) {
+        setSelectedFile(firstFile);
+      }
       setMetaSummary({
         repoName: res.derivedNames.repositoryName,
         stateKey: res.derivedNames.stateKey,
@@ -85,6 +120,10 @@ export function AiLandingZonePage() {
     mutationFn: api.previewTraditionalAi,
     onSuccess: (res) => {
       setPreviewFiles(res.mergeResult.mergedFiles);
+      const firstFile = Object.keys(res.mergeResult.mergedFiles)[0];
+      if (firstFile && !res.mergeResult.mergedFiles[selectedFile]) {
+        setSelectedFile(firstFile);
+      }
       setMetaSummary({
         repoName: res.derivedNames.repositoryName,
         stateKey: res.derivedNames.stateKey,
@@ -95,356 +134,495 @@ export function AiLandingZonePage() {
     onError: (e: Error) => setBanner({ kind: "err", text: e.message })
   });
 
+  const isGenerating =
+    gatewayPreviewMutation.isPending ||
+    gatewayProvisionMutation.isPending ||
+    agentMutation.isPending ||
+    traditionalMutation.isPending;
+
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold text-white">
-          AI Landing Zone &amp; Regional AI Gateways
-        </h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Integrated Microsoft Reference Architectures: Regional APIM AI Gateways (v1.0.3), Agent
-          Landing Zones (v7.6.0), and Traditional AI/ML Workloads (avm-ptn-aiml-landing-zone 0.5.3).
-        </p>
-      </div>
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+        <div>
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-warm)]">
+            <Sparkles className="h-3 w-3" aria-hidden="true" /> Microsoft AI Reference Architectures
+          </div>
+          <h1 className="font-editorial mt-2 text-3xl font-medium tracking-tight text-[var(--text-primary)]">
+            AI Landing Zone &amp; Regional AI Gateways
+          </h1>
+          <p className="mt-1.5 max-w-3xl text-sm text-[var(--text-secondary)]">
+            Pinned upstream Terraform baselines: Regional APIM AI Gateways (v1.0.3), Agent Landing
+            Zones (v7.6.0), and Traditional AI/ML Workloads (avm-ptn-aiml-landing-zone 0.5.3).
+          </p>
+        </div>
+        <div className="surface-inset px-3 py-2 text-xs">
+          <span className="text-[var(--text-muted)]">Target Provider: </span>
+          <span className="font-medium text-[var(--text-primary)]">
+            {activeConnId
+              ? `${gitQuery.data?.connections[0]?.provider} (${gitQuery.data?.connections[0]?.organization})`
+              : "Local preview only"}
+          </span>
+        </div>
+      </header>
 
       {banner && (
         <div
-          className={`rounded-lg border px-4 py-3 text-sm ${
-            banner.kind === "ok"
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-              : "border-rose-500/40 bg-rose-500/10 text-rose-200"
-          }`}
+          role={banner.kind === "err" ? "alert" : "status"}
+          className="surface-card flex items-center gap-2.5 px-4 py-3 text-sm"
+          style={{
+            borderColor: banner.kind === "ok" ? "var(--accent-success)" : "var(--accent-danger)",
+            backgroundColor:
+              banner.kind === "ok" ? "var(--accent-success-soft)" : "var(--accent-danger-soft)",
+            color: banner.kind === "ok" ? "var(--accent-success)" : "var(--accent-danger)"
+          }}
         >
-          {banner.text}
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{banner.text}</span>
         </div>
       )}
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <section aria-label="Pinned upstream AI baselines" className="grid gap-3 md:grid-cols-3">
         {(baselinesQuery.data?.baselines ?? []).slice(0, 3).map((b, i) => (
-          <div key={i} className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-white">{String(b.name)}</span>
-              <span className="rounded bg-purple-500/15 px-2 py-0.5 font-mono text-[10px] text-purple-300">
+          <div key={i} className="surface-card p-4 transition-colors hover:border-[var(--border-strong)]">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                {String(b.name)}
+              </span>
+              <span
+                className="shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-medium"
+                style={{
+                  backgroundColor: "var(--accent-purple-soft)",
+                  color: "var(--accent-purple)"
+                }}
+              >
                 {String(b.pinnedTag ?? b.pinnedVersion ?? b.branch ?? "MIT")}
               </span>
             </div>
-            <div className="mt-1 truncate font-mono text-[11px] text-sky-400">
+            <div className="mt-2 truncate font-mono text-[11px] text-[var(--accent-primary)]">
               {String(b.repo)}
             </div>
           </div>
         ))}
-      </div>
+      </section>
 
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setTab("gateway")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-medium ${
-            tab === "gateway"
-              ? "bg-sky-600 text-white"
-              : "border border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
-          }`}
+      <section className="surface-card overflow-hidden">
+        <div
+          role="tablist"
+          aria-label="AI Architecture Pattern"
+          className="flex flex-wrap border-b border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-2 pt-1.5"
         >
-          <Network className="h-4 w-4" /> Regional AI Gateways
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("agent")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-medium ${
-            tab === "agent"
-              ? "bg-sky-600 text-white"
-              : "border border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
-          }`}
-        >
-          <Bot className="h-4 w-4" /> AI Agent Landing Zone
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("traditional")}
-          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-medium ${
-            tab === "traditional"
-              ? "bg-sky-600 text-white"
-              : "border border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
-          }`}
-        >
-          <Cpu className="h-4 w-4" /> Traditional AI / ML Workloads
-        </button>
-      </div>
-
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-        <div className="grid gap-4 sm:grid-cols-4">
-          <div>
-            <label className="block text-xs text-slate-400">Enterprise Region</label>
-            <select
-              value={region}
-              onChange={(e) => {
-                const r = e.target.value as RegionalZone;
-                setRegion(r);
-                setAzureLocation(REGION_AZURE_LOCATIONS[r][0]);
-              }}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-            >
-              <option value="asia">asia</option>
-              <option value="americas">americas</option>
-              <option value="australia">australia</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs text-slate-400">Approved Azure Location</label>
-            <select
-              value={azureLocation}
-              onChange={(e) => setAzureLocation(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-            >
-              {REGION_AZURE_LOCATIONS[region].map((loc) => (
-                <option key={loc} value={loc}>
-                  {loc}
-                </option>
-              ))}
-            </select>
-          </div>
-          {tab !== "gateway" && (
-            <>
-              <div>
-                <label className="block text-xs text-slate-400">Application</label>
-                <input
-                  value={application}
-                  onChange={(e) => setApplication(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400">Environment</label>
-                <select
-                  value={environment}
-                  onChange={(e) => setEnvironment(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-                >
-                  <option value="dev">dev</option>
-                  <option value="uat">uat</option>
-                  <option value="prd">prd</option>
-                </select>
-              </div>
-            </>
-          )}
-          {tab === "gateway" && (
-            <div>
-              <label className="block text-xs text-slate-400">APIM Gateway SKU</label>
-              <select
-                value={apimSku}
-                onChange={(e) => setApimSku(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          {TAB_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const selected = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                id={`${baseId}-tab-${item.id}`}
+                role="tab"
+                type="button"
+                aria-selected={selected}
+                aria-controls={`${baseId}-panel`}
+                onClick={() => setTab(item.id)}
+                className={`flex items-center gap-2.5 px-4 py-3 text-left transition-colors ${
+                  selected
+                    ? "text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
               >
-                <option value="StandardV2_1">StandardV2_1</option>
-                <option value="PremiumV2_1">PremiumV2_1</option>
-                <option value="Developer_1">Developer_1</option>
-                <option value="Premium_1">Premium_1</option>
-              </select>
-            </div>
-          )}
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${
+                    selected ? "text-[var(--accent-primary)]" : "text-[var(--text-muted)]"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  <span className="block text-xs font-semibold">{item.label}</span>
+                  <span className="block text-[11px] text-[var(--text-muted)]">{item.subtitle}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        {tab === "agent" && (
-          <div className="grid gap-4 border-t border-slate-800 pt-4 sm:grid-cols-4">
+        <div
+          id={`${baseId}-panel`}
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-${tab}`}
+          className="space-y-5 p-5 sm:p-6"
+        >
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label className="block text-xs text-slate-400">Topology Mode</label>
-              <select
-                value={deploymentMode}
-                onChange={(e) =>
-                  setDeploymentMode(e.target.value as "ailz-integrated" | "standalone")
-                }
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              <label
+                htmlFor={`${baseId}-region`}
+                className="block text-xs font-medium text-[var(--text-secondary)]"
               >
-                <option value="ailz-integrated">ailz-integrated (Hub + Regional Gateway)</option>
-                <option value="standalone">standalone (Isolated VNet)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400">Agent Runtime</label>
-              <select
-                value={computeRuntime}
-                onChange={(e) =>
-                  setComputeRuntime(e.target.value as "container-apps" | "aks" | "foundry-hosted")
-                }
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-              >
-                <option value="container-apps">Azure Container Apps (AVM)</option>
-                <option value="aks">Azure Kubernetes Service (AVM)</option>
-                <option value="foundry-hosted">Foundry Hosted Agent Service</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400">
-                Optional Cross-Region Failover
+                Enterprise Region
               </label>
               <select
-                value={failoverRegion}
-                onChange={(e) => setFailoverRegion(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                id={`${baseId}-region`}
+                value={region}
+                onChange={(e) => {
+                  const r = e.target.value as RegionalZone;
+                  setRegion(r);
+                  setAzureLocation(REGION_AZURE_LOCATIONS[r][0]);
+                }}
+                className="input-material mt-1.5 w-full"
               >
-                <option value="">None (Strict Regional Pinning)</option>
-                {(["americas", "asia", "australia"] as RegionalZone[])
-                  .filter((r) => r !== region)
-                  .map((r) => (
-                    <option key={r} value={r}>
-                      Failover → azure-platform-ai-gateway-{r}
-                    </option>
-                  ))}
+                <option value="asia">asia</option>
+                <option value="americas">americas</option>
+                <option value="australia">australia</option>
               </select>
             </div>
-            <label className="flex items-center gap-2 pt-5 text-xs text-slate-300">
-              <input
-                type="checkbox"
-                checked={approveFailover}
-                onChange={(e) => setApproveFailover(e.target.checked)}
-              />
-              Explicit Residency &amp; Failover Approval
-            </label>
-          </div>
-        )}
-
-        {tab === "traditional" && (
-          <div className="grid gap-4 border-t border-slate-800 pt-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs text-slate-400">Traditional AI Pattern</label>
-              <select
-                value={traditionalPattern}
-                onChange={(e) =>
-                  setTraditionalPattern(e.target.value as "aiml_ptn" | "composable_avm")
-                }
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              <label
+                htmlFor={`${baseId}-location`}
+                className="block text-xs font-medium text-[var(--text-secondary)]"
               >
-                <option value="composable_avm">
-                  Composable AVM (Azure ML + Foundry + Search)
-                </option>
-                <option value="aiml_ptn">
-                  Official AVM AI/ML Pattern (avm-ptn-aiml-landing-zone 0.5.3)
-                </option>
+                Approved Azure Location
+              </label>
+              <select
+                id={`${baseId}-location`}
+                value={azureLocation}
+                onChange={(e) => setAzureLocation(e.target.value)}
+                className="input-material mt-1.5 w-full"
+              >
+                {REGION_AZURE_LOCATIONS[region].map((loc) => (
+                  <option key={loc} value={loc}>
+                    {loc}
+                  </option>
+                ))}
               </select>
             </div>
-          </div>
-        )}
 
-        <div className="flex flex-wrap gap-3 pt-2">
-          {tab === "gateway" && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  gatewayPreviewMutation.mutate({
-                    region,
-                    azureLocation,
-                    environment: "prd",
-                    apimSku,
-                    vnetMode: "Internal",
-                    tokensPerMinuteQuota: 120000,
-                    approvedModels: ["gpt-4o", "gpt-4o-mini"]
-                  })
-                }
-                className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
-              >
-                Generate Regional AI Gateway Terraform
-              </button>
-              {activeConnId && (
+            {tab !== "gateway" && (
+              <>
+                <div>
+                  <label
+                    htmlFor={`${baseId}-app`}
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Application
+                  </label>
+                  <input
+                    id={`${baseId}-app`}
+                    value={application}
+                    onChange={(e) => setApplication(e.target.value)}
+                    className="input-material mt-1.5 w-full"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor={`${baseId}-env`}
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Environment
+                  </label>
+                  <select
+                    id={`${baseId}-env`}
+                    value={environment}
+                    onChange={(e) => setEnvironment(e.target.value)}
+                    className="input-material mt-1.5 w-full"
+                  >
+                    <option value="dev">dev</option>
+                    <option value="uat">uat</option>
+                    <option value="prd">prd</option>
+                  </select>
+                </div>
+              </>
+            )}
+
+            {tab === "gateway" && (
+              <div>
+                <label
+                  htmlFor={`${baseId}-sku`}
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  APIM Gateway SKU
+                </label>
+                <select
+                  id={`${baseId}-sku`}
+                  value={apimSku}
+                  onChange={(e) => setApimSku(e.target.value)}
+                  className="input-material mt-1.5 w-full"
+                >
+                  <option value="StandardV2_1">StandardV2_1</option>
+                  <option value="PremiumV2_1">PremiumV2_1</option>
+                  <option value="Developer_1">Developer_1</option>
+                  <option value="Premium_1">Premium_1</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          {tab === "agent" && (
+            <div className="grid gap-4 border-t border-[var(--border-subtle)] pt-5 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label
+                  htmlFor={`${baseId}-mode`}
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Topology Mode
+                </label>
+                <select
+                  id={`${baseId}-mode`}
+                  value={deploymentMode}
+                  onChange={(e) =>
+                    setDeploymentMode(e.target.value as "ailz-integrated" | "standalone")
+                  }
+                  className="input-material mt-1.5 w-full"
+                >
+                  <option value="ailz-integrated">ailz-integrated (Hub + Regional Gateway)</option>
+                  <option value="standalone">standalone (Isolated VNet)</option>
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor={`${baseId}-runtime`}
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Agent Runtime
+                </label>
+                <select
+                  id={`${baseId}-runtime`}
+                  value={computeRuntime}
+                  onChange={(e) =>
+                    setComputeRuntime(e.target.value as "container-apps" | "aks" | "foundry-hosted")
+                  }
+                  className="input-material mt-1.5 w-full"
+                >
+                  <option value="container-apps">Azure Container Apps (AVM)</option>
+                  <option value="aks">Azure Kubernetes Service (AVM)</option>
+                  <option value="foundry-hosted">Foundry Hosted Agent Service</option>
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor={`${baseId}-failover`}
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Optional Cross-Region Failover
+                </label>
+                <select
+                  id={`${baseId}-failover`}
+                  value={failoverRegion}
+                  onChange={(e) => setFailoverRegion(e.target.value)}
+                  className="input-material mt-1.5 w-full"
+                >
+                  <option value="">None (Strict Regional Pinning)</option>
+                  {(["americas", "asia", "australia"] as RegionalZone[])
+                    .filter((r) => r !== region)
+                    .map((r) => (
+                      <option key={r} value={r}>
+                        Failover → azure-platform-ai-gateway-{r}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="flex items-end pb-2">
+                <label
+                  htmlFor={`${baseId}-approve-failover`}
+                  className="flex cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]"
+                >
+                  <input
+                    id={`${baseId}-approve-failover`}
+                    type="checkbox"
+                    checked={approveFailover}
+                    onChange={(e) => setApproveFailover(e.target.checked)}
+                    className="h-4 w-4 rounded"
+                  />
+                  <span>Explicit Residency &amp; Failover Approval</span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {tab === "traditional" && (
+            <div className="grid gap-4 border-t border-[var(--border-subtle)] pt-5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor={`${baseId}-trad-pattern`}
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Traditional AI Pattern
+                </label>
+                <select
+                  id={`${baseId}-trad-pattern`}
+                  value={traditionalPattern}
+                  onChange={(e) =>
+                    setTraditionalPattern(e.target.value as "aiml_ptn" | "composable_avm")
+                  }
+                  className="input-material mt-1.5 w-full"
+                >
+                  <option value="composable_avm">
+                    Composable AVM (Azure ML + Foundry + Search)
+                  </option>
+                  <option value="aiml_ptn">
+                    Official AVM AI/ML Pattern (avm-ptn-aiml-landing-zone 0.5.3)
+                  </option>
+                </select>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] pt-4">
+            {tab === "gateway" && (
+              <>
                 <button
                   type="button"
+                  disabled={isGenerating}
                   onClick={() =>
-                    gatewayProvisionMutation.mutate({
+                    gatewayPreviewMutation.mutate({
                       region,
                       azureLocation,
                       environment: "prd",
                       apimSku,
-                      gitConnectionId: activeConnId,
-                      createPullRequest: true
+                      vnetMode: "Internal",
+                      tokensPerMinuteQuota: 120000,
+                      approvedModels: ["gpt-4o", "gpt-4o-mini"]
                     })
                   }
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                  className="btn-primary"
                 >
-                  Initialize Gateway Repo &amp; PR
+                  {gatewayPreviewMutation.isPending
+                    ? "Generating..."
+                    : "Generate Regional AI Gateway Terraform"}
                 </button>
-              )}
-            </>
-          )}
-          {tab === "agent" && (
-            <button
-              type="button"
-              onClick={() =>
-                agentMutation.mutate({
-                  application,
-                  region,
-                  azureLocation,
-                  environment,
-                  deploymentMode,
-                  computeRuntime,
-                  primaryGatewayRegion: region,
-                  failoverGatewayRegion: failoverRegion || null,
-                  approveCrossRegionFailover: approveFailover,
-                  crossRegionResidencyApproved: approveFailover,
-                  requestedModels: ["gpt-4o"],
-                  gitConnectionId: activeConnId
-                })
-              }
-              className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
-            >
-              Generate AI Agent Landing Zone
-            </button>
-          )}
-          {tab === "traditional" && (
-            <button
-              type="button"
-              onClick={() =>
-                traditionalMutation.mutate({
-                  application,
-                  workloadKind: "ai-ml",
-                  pattern: traditionalPattern,
-                  region,
-                  azureLocation,
-                  environment,
-                  includeAzureMl: true,
-                  includeFoundry: true,
-                  includeAiSearch: true,
-                  primaryGatewayRegion: region,
-                  requestedModels: ["gpt-4o"],
-                  gitConnectionId: activeConnId
-                })
-              }
-              className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
-            >
-              Generate Traditional AI Workload
-            </button>
-          )}
+                {activeConnId && (
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={() =>
+                      gatewayProvisionMutation.mutate({
+                        region,
+                        azureLocation,
+                        environment: "prd",
+                        apimSku,
+                        gitConnectionId: activeConnId,
+                        createPullRequest: true
+                      })
+                    }
+                    className="btn-secondary"
+                  >
+                    {gatewayProvisionMutation.isPending
+                      ? "Provisioning..."
+                      : "Initialize Gateway Repo & PR"}
+                  </button>
+                )}
+              </>
+            )}
+            {tab === "agent" && (
+              <button
+                type="button"
+                disabled={isGenerating}
+                onClick={() =>
+                  agentMutation.mutate({
+                    application,
+                    region,
+                    azureLocation,
+                    environment,
+                    deploymentMode,
+                    computeRuntime,
+                    primaryGatewayRegion: region,
+                    failoverGatewayRegion: failoverRegion || null,
+                    approveCrossRegionFailover: approveFailover,
+                    crossRegionResidencyApproved: approveFailover,
+                    requestedModels: ["gpt-4o"],
+                    gitConnectionId: activeConnId
+                  })
+                }
+                className="btn-primary"
+              >
+                {agentMutation.isPending ? "Generating..." : "Generate AI Agent Landing Zone"}
+              </button>
+            )}
+            {tab === "traditional" && (
+              <button
+                type="button"
+                disabled={isGenerating}
+                onClick={() =>
+                  traditionalMutation.mutate({
+                    application,
+                    workloadKind: "ai-ml",
+                    pattern: traditionalPattern,
+                    region,
+                    azureLocation,
+                    environment,
+                    includeAzureMl: true,
+                    includeFoundry: true,
+                    includeAiSearch: true,
+                    primaryGatewayRegion: region,
+                    requestedModels: ["gpt-4o"],
+                    gitConnectionId: activeConnId
+                  })
+                }
+                className="btn-primary"
+              >
+                {traditionalMutation.isPending
+                  ? "Generating..."
+                  : "Generate Traditional AI Workload"}
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
       {previewFiles && metaSummary && (
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              <span className="font-mono font-semibold text-white">{metaSummary.repoName}</span>
-              <span className="font-mono text-purple-300">{metaSummary.stateKey}</span>
+        <section className="surface-card space-y-4 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <ShieldCheck
+                className="h-4 w-4 shrink-0 text-[var(--accent-success)]"
+                aria-hidden="true"
+              />
+              <span className="font-mono font-semibold text-[var(--text-primary)]">
+                {metaSummary.repoName}
+              </span>
+              <span
+                className="rounded-md px-2 py-0.5 font-mono text-[11px]"
+                style={{
+                  backgroundColor: "var(--accent-purple-soft)",
+                  color: "var(--accent-purple)"
+                }}
+              >
+                {metaSummary.stateKey}
+              </span>
             </div>
-            <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+            <span
+              className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+              style={{
+                backgroundColor: metaSummary.fmtOk
+                  ? "var(--accent-success-soft)"
+                  : "var(--accent-warning-soft)",
+                color: metaSummary.fmtOk ? "var(--accent-success)" : "var(--accent-warning)"
+              }}
+            >
               terraform fmt: {metaSummary.fmtOk ? "Passed" : "Check"}
             </span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {Object.keys(previewFiles).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setSelectedFile(f)}
-                className={`rounded px-2.5 py-1 font-mono text-xs ${
-                  selectedFile === f
-                    ? "bg-sky-600 text-white"
-                    : "bg-slate-950 text-slate-400 hover:text-white"
-                }`}
-              >
-                {f}
-              </button>
-            ))}
+
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Generated Terraform files">
+            {Object.keys(previewFiles).map((f) => {
+              const active = selectedFile === f;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedFile(f)}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-xs transition-colors ${
+                    active
+                      ? "border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] font-semibold text-[var(--accent-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {f}
+                </button>
+              );
+            })}
           </div>
-          <pre className="max-h-96 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs text-slate-200">
+
+          <pre className="code-block max-h-[28rem] overflow-auto p-4 text-xs leading-relaxed">
             <code>{previewFiles[selectedFile] ?? ""}</code>
           </pre>
         </section>

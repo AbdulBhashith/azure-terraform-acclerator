@@ -1,11 +1,19 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, Plus, ShieldCheck, UserCheck } from "lucide-react";
-import { deriveAllEnterpriseNames, type HierarchyLevel, type Level3WorkloadKind, type RegionalZone, type UserRole } from "@tfai/shared";
+import { Lock, Monitor, Moon, Plus, ShieldCheck, Sun, UserCheck } from "lucide-react";
+import {
+  deriveAllEnterpriseNames,
+  type HierarchyLevel,
+  type Level3WorkloadKind,
+  type RegionalZone,
+  type UserRole
+} from "@tfai/shared";
 import { api } from "../api/client";
+import { useTheme, type ThemePreference } from "../lib/theme";
 
 export function SettingsPage() {
   const qc = useQueryClient();
+  const { preference, systemTheme, setThemePreference } = useTheme();
   const sessionQuery = useQuery({ queryKey: ["session"], queryFn: api.getSession });
   const envQuery = useQuery({ queryKey: ["environments"], queryFn: api.listEnvironments });
 
@@ -66,29 +74,72 @@ export function SettingsPage() {
     derivedPreview = { error: (err as Error).message };
   }
 
+  const themeOptions: Array<{ value: ThemePreference; label: string; icon: typeof Sun }> = [
+    { value: "system", label: `System (Currently ${systemTheme})`, icon: Monitor },
+    { value: "light", label: "Light (Warm Alabaster)", icon: Sun },
+    { value: "dark", label: "Dark (Obsidian)", icon: Moon }
+  ];
+
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-semibold text-white">Environments, Governance &amp; RBAC</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Manage enterprise deployment environments, verify RBAC permissions, and preview immutable
-          naming &amp; Terraform state key rules.
+        <h1 className="font-editorial text-3xl font-medium tracking-tight" style={{ color: "var(--text-primary)" }}>
+          Environments, Appearance &amp; RBAC
+        </h1>
+        <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
+          Manage enterprise environments, RBAC session identity, console theme, and test naming
+          and Terraform state-key rules.
         </p>
       </div>
 
       {errorMsg && (
-        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div
+          className="surface-card px-4 py-3 text-sm"
+          style={{
+            borderColor: "var(--accent-danger)",
+            backgroundColor: "var(--accent-danger-soft)",
+            color: "var(--accent-danger)"
+          }}
+        >
           {errorMsg}
         </div>
       )}
 
+      {/* Three-State Appearance Control per Modern Web Guidance */}
+      <section className="surface-card p-5">
+        <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
+          Console Appearance
+        </h2>
+        <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+          Follows your OS color scheme by default, or pin Light / Dark mode explicitly.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2.5">
+          {themeOptions.map((opt) => {
+            const Icon = opt.icon;
+            const active = preference === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setThemePreference(opt.value)}
+                className={active ? "btn-primary" : "btn-secondary"}
+              >
+                <Icon className="h-3.5 w-3.5" /> {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+        <section className="surface-card p-5">
           <div className="flex items-center gap-2">
-            <UserCheck className="h-5 w-5 text-sky-400" />
-            <h2 className="text-base font-semibold text-white">Control Plane Session &amp; RBAC</h2>
+            <UserCheck className="h-5 w-5" style={{ color: "var(--accent-primary)" }} />
+            <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
+              Control Plane Session &amp; RBAC
+            </h2>
           </div>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
             Development session switcher (signed HTTP-only cookie). In production, only Entra ID /
             GitHub OAuth SSO sessions are accepted.
           </p>
@@ -101,28 +152,35 @@ export function SettingsPage() {
             }}
           >
             <div>
-              <label className="block text-xs font-medium text-slate-300">Work Email</label>
+              <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                Work Email
+              </label>
               <input
+                type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                className="input-material mt-1 w-full"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-300">Display Name</label>
+                <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                  Display Name
+                </label>
                 <input
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                  className="input-material mt-1 w-full"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300">RBAC Role</label>
+                <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                  RBAC Role
+                </label>
                 <select
                   value={role}
                   onChange={(e) => setRole(e.target.value as UserRole)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                  className="input-material mt-1 w-full"
                 >
                   <option value="admin">admin</option>
                   <option value="platform_engineer">platform_engineer</option>
@@ -133,18 +191,14 @@ export function SettingsPage() {
               </div>
             </div>
             <div className="flex items-center gap-3 pt-1">
-              <button
-                type="submit"
-                disabled={loginMutation.isPending}
-                className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-              >
+              <button type="submit" disabled={loginMutation.isPending} className="btn-primary">
                 {sessionQuery.data?.authenticated ? "Switch Session" : "Sign In"}
               </button>
               {sessionQuery.data?.authenticated && (
                 <button
                   type="button"
                   onClick={() => logoutMutation.mutate()}
-                  className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
+                  className="btn-secondary"
                 >
                   Sign Out
                 </button>
@@ -153,33 +207,48 @@ export function SettingsPage() {
           </form>
         </section>
 
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+        <section className="surface-card p-5">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-emerald-400" />
-            <h2 className="text-base font-semibold text-white">Enterprise Environments</h2>
+            <ShieldCheck className="h-5 w-5" style={{ color: "var(--accent-success)" }} />
+            <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
+              Enterprise Environments
+            </h2>
           </div>
-          <p className="mt-1 text-xs text-slate-400">
-            Production (<code className="text-amber-300">prd</code>) approval controls are policy
-            locked and cannot be disabled.
+          <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+            Production (<code style={{ color: "var(--accent-warning)" }}>prd</code>) approval controls
+            are policy locked and cannot be disabled.
           </p>
 
           <div className="mt-4 space-y-2">
             {envQuery.data?.environments.map((env) => (
               <div
                 key={env.id}
-                className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs"
+                className="surface-inset flex items-center justify-between px-3 py-2 text-xs"
               >
                 <div>
-                  <span className="font-mono font-semibold uppercase text-white">{env.code}</span>
-                  <span className="ml-2 text-slate-400">{env.displayName}</span>
+                  <span className="font-mono font-semibold uppercase" style={{ color: "var(--text-primary)" }}>
+                    {env.code}
+                  </span>
+                  <span className="ml-2" style={{ color: "var(--text-secondary)" }}>
+                    {env.displayName}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   {env.isLockedApproval && (
-                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
+                    <span
+                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px]"
+                      style={{
+                        backgroundColor: "var(--accent-warning-soft)",
+                        color: "var(--accent-warning)"
+                      }}
+                    >
                       <Lock className="h-3 w-3" /> Approval Locked
                     </span>
                   )}
-                  <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-300">
+                  <span
+                    className="rounded px-2 py-0.5"
+                    style={{ backgroundColor: "var(--bg-surface)", color: "var(--text-secondary)" }}
+                  >
                     {env.requiresApproval ? "Approval Gate" : "Auto-Plan/Apply"}
                   </span>
                 </div>
@@ -188,7 +257,8 @@ export function SettingsPage() {
           </div>
 
           <form
-            className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-800 pt-4"
+            className="mt-4 flex flex-wrap items-end gap-2 border-t pt-4"
+            style={{ borderColor: "var(--border-subtle)" }}
             onSubmit={(e) => {
               e.preventDefault();
               createEnvMutation.mutate({
@@ -200,24 +270,28 @@ export function SettingsPage() {
             }}
           >
             <div className="w-24">
-              <label className="block text-[11px] text-slate-400">Code</label>
+              <label className="block text-[11px]" style={{ color: "var(--text-muted)" }}>
+                Code
+              </label>
               <input
                 placeholder="sit"
                 value={newCode}
                 onChange={(e) => setNewCode(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                className="input-material mt-1 w-full"
               />
             </div>
             <div className="min-w-40 flex-1">
-              <label className="block text-[11px] text-slate-400">Display Name</label>
+              <label className="block text-[11px]" style={{ color: "var(--text-muted)" }}>
+                Display Name
+              </label>
               <input
                 placeholder="System Integration (SIT)"
                 value={newDisplay}
                 onChange={(e) => setNewDisplay(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                className="input-material mt-1 w-full"
               />
             </div>
-            <label className="flex items-center gap-1.5 pb-1.5 text-xs text-slate-300">
+            <label className="flex items-center gap-1.5 pb-2 text-xs" style={{ color: "var(--text-secondary)" }}>
               <input
                 type="checkbox"
                 checked={newApproval}
@@ -225,28 +299,24 @@ export function SettingsPage() {
               />
               Approval Gate
             </label>
-            <button
-              type="submit"
-              disabled={createEnvMutation.isPending}
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
-            >
+            <button type="submit" disabled={createEnvMutation.isPending} className="btn-primary">
               <Plus className="h-3.5 w-3.5" /> Add Env
             </button>
           </form>
         </section>
       </div>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-        <h2 className="text-base font-semibold text-white">
+      <section className="surface-card p-5">
+        <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
           Enterprise Naming &amp; State Key Policy Verifier
         </h2>
         <div className="mt-4 grid gap-3 sm:grid-cols-5">
           <div>
-            <label className="block text-xs text-slate-400">Hierarchy Level</label>
+            <label className="block text-xs" style={{ color: "var(--text-muted)" }}>Hierarchy Level</label>
             <select
               value={level}
               onChange={(e) => setLevel(e.target.value as Exclude<HierarchyLevel, "shared">)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+              className="input-material mt-1 w-full"
             >
               <option value="level0">Level 0 (Bootstrap)</option>
               <option value="level1">Level 1 (Governance)</option>
@@ -256,12 +326,12 @@ export function SettingsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Workload Kind</label>
+            <label className="block text-xs" style={{ color: "var(--text-muted)" }}>Workload Kind</label>
             <select
               disabled={level !== "level3"}
               value={workloadKind}
               onChange={(e) => setWorkloadKind(e.target.value as Level3WorkloadKind)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white disabled:opacity-40"
+              className="input-material mt-1 w-full"
             >
               <option value="ai-agent">ai-agent</option>
               <option value="ai-ml">ai-ml</option>
@@ -270,20 +340,20 @@ export function SettingsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Application</label>
+            <label className="block text-xs" style={{ color: "var(--text-muted)" }}>Application</label>
             <input
               disabled={level !== "level3"}
               value={appName}
               onChange={(e) => setAppName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white disabled:opacity-40"
+              className="input-material mt-1 w-full"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Region</label>
+            <label className="block text-xs" style={{ color: "var(--text-muted)" }}>Region</label>
             <select
               value={region}
               onChange={(e) => setRegion(e.target.value as RegionalZone)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+              className="input-material mt-1 w-full"
             >
               <option value="asia">asia</option>
               <option value="americas">americas</option>
@@ -291,35 +361,35 @@ export function SettingsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Environment</label>
+            <label className="block text-xs" style={{ color: "var(--text-muted)" }}>Environment</label>
             <input
               value={envCode}
               onChange={(e) => setEnvCode(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+              className="input-material mt-1 w-full"
             />
           </div>
         </div>
 
-        <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950 p-4 font-mono text-xs">
+        <div className="surface-inset mt-4 p-4 font-mono text-xs">
           {"error" in derivedPreview ? (
-            <span className="text-rose-400">{derivedPreview.error}</span>
+            <span style={{ color: "var(--accent-danger)" }}>{derivedPreview.error}</span>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2">
               <div>
-                <span className="text-slate-500">Repository: </span>
-                <span className="text-emerald-300">{derivedPreview.repositoryName}</span>
+                <span style={{ color: "var(--text-muted)" }}>Repository: </span>
+                <span style={{ color: "var(--accent-success)" }}>{derivedPreview.repositoryName}</span>
               </div>
               <div>
-                <span className="text-slate-500">Pipeline: </span>
-                <span className="text-sky-300">{derivedPreview.pipelineName}</span>
+                <span style={{ color: "var(--text-muted)" }}>Pipeline: </span>
+                <span style={{ color: "var(--accent-primary)" }}>{derivedPreview.pipelineName}</span>
               </div>
               <div>
-                <span className="text-slate-500">Variable Group: </span>
-                <span className="text-amber-300">{derivedPreview.variableGroupName}</span>
+                <span style={{ color: "var(--text-muted)" }}>Variable Group: </span>
+                <span style={{ color: "var(--accent-warning)" }}>{derivedPreview.variableGroupName}</span>
               </div>
               <div>
-                <span className="text-slate-500">State Key: </span>
-                <span className="text-purple-300">{derivedPreview.stateKey}</span>
+                <span style={{ color: "var(--text-muted)" }}>State Key: </span>
+                <span style={{ color: "var(--accent-purple)" }}>{derivedPreview.stateKey}</span>
               </div>
             </div>
           )}

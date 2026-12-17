@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Blocks,
@@ -10,32 +11,37 @@ import {
   Layers,
   LayoutDashboard,
   LogIn,
+  Moon,
   Rocket,
+  Search,
   Settings,
   ShieldCheck,
-  Sparkles
+  Sparkles,
+  Sun
 } from "lucide-react";
 import { api } from "../api/client";
+import { useTheme } from "../lib/theme";
+import { CommandPalette } from "./CommandPalette";
 
 const NAV_GROUPS = [
   {
-    label: "Start Here",
+    label: "Workspace",
     items: [
       { to: "/", label: "Overview", icon: LayoutDashboard },
       { to: "/onboarding", label: "Setup Wizard", icon: Sparkles }
     ]
   },
   {
-    label: "Build Infrastructure",
+    label: "Infrastructure",
     items: [
+      { to: "/workloads", label: "Terraform Studio", icon: FolderGit2 },
       { to: "/catalog", label: "AVM Catalog", icon: Blocks },
-      { to: "/workloads", label: "Generate Terraform", icon: FolderGit2 },
       { to: "/ai-landing-zone", label: "AI Landing Zone", icon: Bot },
       { to: "/landing-zones", label: "Landing Zones (L0–L3)", icon: Layers }
     ]
   },
   {
-    label: "Deliver & Govern",
+    label: "Delivery & Governance",
     items: [
       { to: "/git", label: "Git & Pull Requests", icon: GitBranch },
       { to: "/deployments", label: "Pipelines & Deploy", icon: Rocket },
@@ -44,9 +50,24 @@ const NAV_GROUPS = [
   }
 ];
 
+const ROUTE_TITLES: Record<string, string> = {
+  "/": "Overview",
+  "/onboarding": "Setup Wizard",
+  "/catalog": "AVM Resource Catalog",
+  "/workloads": "Terraform Studio",
+  "/ai-landing-zone": "AI Landing Zone",
+  "/landing-zones": "Landing Zones (L0–L3)",
+  "/git": "Git & Pull Requests",
+  "/deployments": "Pipelines & Deployments",
+  "/settings": "Environments & RBAC"
+};
+
 export function Layout() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { resolvedTheme, toggleTheme } = useTheme();
+  const [cmdOpen, setCmdOpen] = useState(false);
 
   const sessionQuery = useQuery({ queryKey: ["session"], queryFn: api.getSession });
   const healthQuery = useQuery({ queryKey: ["toolchain-health"], queryFn: api.getToolchainHealth });
@@ -55,6 +76,22 @@ export function Layout() {
     queryKey: ["ai-assistant-config"],
     queryFn: api.getAiAssistantConfig
   });
+
+  useEffect(() => {
+    const title = ROUTE_TITLES[location.pathname] ?? "Console";
+    document.title = `${title} | TFAI Console`;
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const quickLoginMutation = useMutation({
     mutationFn: () =>
@@ -76,25 +113,52 @@ export function Layout() {
   const tfOk = healthQuery.data?.terraform.available;
 
   return (
-    <div className="flex min-h-screen bg-slate-950 text-slate-100">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/80">
-        <div className="flex items-center gap-3 border-b border-slate-800/80 px-5 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500/30 to-indigo-500/20 text-sky-300 ring-1 ring-sky-500/40">
-            <ShieldCheck className="h-5 w-5" />
+    <div
+      className="flex min-h-screen"
+      style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
+    >
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
+      <aside
+        className="flex w-64 shrink-0 flex-col border-r"
+        style={{ backgroundColor: "var(--bg-sidebar)", borderColor: "var(--border-subtle)" }}
+      >
+        <div
+          className="flex items-center gap-3 border-b px-4 py-3.5"
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <div
+            className="flex h-8 w-8 items-center justify-center rounded-lg"
+            style={{
+              backgroundColor: "var(--accent-warm-soft)",
+              color: "var(--accent-warm)",
+              border: "1px solid var(--border-subtle)"
+            }}
+          >
+            <ShieldCheck className="h-4.5 w-4.5" />
           </div>
-          <div>
-            <div className="text-sm font-semibold tracking-tight text-white">Azure TFAI</div>
-            <div className="text-[11px] text-slate-400">AVM &amp; AI Landing Zones</div>
+          <div className="min-w-0">
+            <div className="font-display text-sm font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
+              TFAI Platform
+            </div>
+            <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Azure CAF · AVM · AI LZ
+            </div>
           </div>
         </div>
 
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        <nav aria-label="Primary" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
           {NAV_GROUPS.map((group) => (
             <div key={group.label}>
-              <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <div
+                className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
                 {group.label}
               </div>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
                   const showSetupBadge = item.to === "/onboarding" && gitCount === 0;
@@ -103,12 +167,19 @@ export function Layout() {
                       key={item.to}
                       to={item.to}
                       end={item.to === "/"}
-                      className={({ isActive }) =>
-                        `flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
-                          isActive
-                            ? "bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30"
-                            : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-100"
-                        }`
+                      className="flex items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition"
+                      style={({ isActive }) =>
+                        isActive
+                          ? {
+                              backgroundColor: "var(--bg-surface)",
+                              color: "var(--text-primary)",
+                              boxShadow: "var(--shadow-card)",
+                              border: "1px solid var(--border-subtle)"
+                            }
+                          : {
+                              color: "var(--text-secondary)",
+                              border: "1px solid transparent"
+                            }
                       }
                     >
                       <span className="flex items-center gap-2.5">
@@ -116,7 +187,13 @@ export function Layout() {
                         <span>{item.label}</span>
                       </span>
                       {showSetupBadge && (
-                        <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                        <span
+                          className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                          style={{
+                            backgroundColor: "var(--accent-warm-soft)",
+                            color: "var(--accent-warm)"
+                          }}
+                        >
                           Start
                         </span>
                       )}
@@ -128,24 +205,37 @@ export function Layout() {
           ))}
         </nav>
 
-        <div className="space-y-2 border-t border-slate-800/80 p-3.5 text-xs">
-          <div className="flex items-center justify-between text-slate-400">
-            <span>Terraform &amp; HCL Engine</span>
+        <div
+          className="space-y-2.5 border-t p-3 text-xs"
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <div className="flex items-center justify-between px-1" style={{ color: "var(--text-secondary)" }}>
+            <span>HCL + Terraform</span>
             <span
-              className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-                tfOk ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"
-              }`}
+              className="rounded-md px-1.5 py-0.5 font-mono text-[10px] font-medium"
+              style={{
+                backgroundColor: tfOk ? "var(--accent-success-soft)" : "var(--accent-warning-soft)",
+                color: tfOk ? "var(--accent-success)" : "var(--accent-warning)"
+              }}
             >
               {tfOk ? "Ready" : "Checking"}
             </span>
           </div>
-          <div className="rounded-lg bg-slate-950/80 p-2.5 ring-1 ring-slate-800">
+          <div className="surface-card p-2.5">
             {user ? (
               <div>
-                <div className="truncate font-medium text-slate-200">{user.displayName}</div>
-                <div className="mt-0.5 flex items-center justify-between text-slate-400">
+                <div className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
+                  {user.displayName}
+                </div>
+                <div className="mt-0.5 flex items-center justify-between" style={{ color: "var(--text-muted)" }}>
                   <span className="truncate text-[11px]">{user.email}</span>
-                  <span className="ml-2 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sky-300">
+                  <span
+                    className="ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                    style={{
+                      backgroundColor: "var(--accent-primary-soft)",
+                      color: "var(--accent-primary)"
+                    }}
+                  >
                     {user.role}
                   </span>
                 </div>
@@ -154,7 +244,7 @@ export function Layout() {
               <button
                 type="button"
                 onClick={() => quickLoginMutation.mutate()}
-                className="flex w-full items-center justify-center gap-1.5 rounded-md bg-sky-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-500"
+                className="btn-primary w-full text-xs"
               >
                 <LogIn className="h-3.5 w-3.5" /> Quick Sign In (Admin)
               </button>
@@ -164,67 +254,108 @@ export function Layout() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-950/90 px-6 py-3 backdrop-blur">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+        <header
+          className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b px-6 py-2.5 backdrop-blur-md"
+          style={{
+            backgroundColor: "color-mix(in srgb, var(--bg-surface) 88%, transparent)",
+            borderColor: "var(--border-subtle)"
+          }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              className="surface-inset flex items-center gap-2.5 px-3 py-1.5 text-xs transition hover:opacity-90"
+              style={{ color: "var(--text-secondary)", minWidth: "240px" }}
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <span className="flex-1 text-left">Jump to resource or setup...</span>
+              <kbd
+                className="rounded border px-1.5 py-0.5 text-[10px]"
+                style={{
+                  borderColor: "var(--border-strong)",
+                  backgroundColor: "var(--bg-surface)",
+                  color: "var(--text-muted)"
+                }}
+              >
+                Ctrl K
+              </kbd>
+            </button>
+
             <button
               type="button"
               onClick={() => navigate("/onboarding?step=git")}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 transition ${
-                gitCount > 0
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
-                  : "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
-              }`}
+              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition"
+              style={{
+                borderColor: "var(--border-subtle)",
+                backgroundColor: gitCount > 0 ? "var(--accent-success-soft)" : "var(--accent-warm-soft)",
+                color: gitCount > 0 ? "var(--accent-success)" : "var(--accent-warm)"
+              }}
             >
               <GitBranch className="h-3.5 w-3.5" />
-              {gitCount > 0
-                ? `Git Connected (${gitCount})`
-                : "1. Connect GitHub / ADO (Primary)"}
+              {gitCount > 0 ? `Git Ready (${gitCount})` : "1. Connect Git (Primary)"}
             </button>
 
             <button
               type="button"
               onClick={() => navigate("/onboarding?step=azure")}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 transition ${
-                azCount > 0
-                  ? "border-sky-500/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20"
-                  : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600"
-              }`}
+              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition"
+              style={{
+                borderColor: "var(--border-subtle)",
+                backgroundColor: azCount > 0 ? "var(--accent-primary-soft)" : "var(--bg-surface-subtle)",
+                color: azCount > 0 ? "var(--accent-primary)" : "var(--text-secondary)"
+              }}
             >
               <Cloud className="h-3.5 w-3.5" />
-              {azCount > 0 ? `Azure Sub (${azCount})` : "2. Azure Sub (Optional)"}
+              {azCount > 0 ? `Azure Sub (${azCount})` : "2. Azure (Optional)"}
             </button>
 
             <button
               type="button"
               onClick={() => navigate("/onboarding?step=ai")}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 transition ${
-                aiConfigured
-                  ? "border-purple-500/30 bg-purple-500/10 text-purple-300 hover:bg-purple-500/20"
-                  : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600"
-              }`}
+              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition"
+              style={{
+                borderColor: "var(--border-subtle)",
+                backgroundColor: aiConfigured ? "var(--accent-purple-soft)" : "var(--bg-surface-subtle)",
+                color: aiConfigured ? "var(--accent-purple)" : "var(--text-secondary)"
+              }}
             >
               <KeyRound className="h-3.5 w-3.5" />
-              {aiConfigured ? "AI Key Active" : "3. AI API Key (Optional)"}
+              {aiConfigured ? "AI Assist On" : "3. AI Key (Optional)"}
             </button>
           </div>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => navigate("/workloads")}
-              className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500"
+              onClick={toggleTheme}
+              aria-label={resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              className="btn-secondary px-2.5"
             >
-              + Generate Terraform
+              {resolvedTheme === "dark" ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/workloads")}
+              className="btn-primary"
+            >
+              + New Resource
             </button>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-7xl p-6 lg:p-8">
+        <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-7xl px-6 py-7 lg:px-8">
             <Outlet />
           </div>
         </main>
       </div>
+
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
     </div>
   );
 }

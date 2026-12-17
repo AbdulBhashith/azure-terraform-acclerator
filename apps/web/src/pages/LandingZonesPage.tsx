@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, FolderPlus, Layers, Shield } from "lucide-react";
 import { api } from "../api/client";
 
 export function LandingZonesPage() {
   const qc = useQueryClient();
+  const baseId = useId();
   const hierarchyQuery = useQuery({
     queryKey: ["landing-zone-hierarchy"],
     queryFn: api.getLandingZoneHierarchy
@@ -38,81 +39,131 @@ export function LandingZonesPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div>
-          <h1 className="text-2xl font-semibold text-white">
+          <h1 className="font-editorial text-3xl font-medium tracking-tight text-[var(--text-primary)]">
             Enterprise Landing Zone Hierarchy (L0–L3)
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1.5 max-w-3xl text-sm text-[var(--text-secondary)]">
             Independent repository, pipeline, and remote Terraform state isolation across Level 0,
             Level 1 AI &amp; Enterprise Governance, Level 2 Regional Hubs, Regional AI Gateways, and
             Level 3 Workloads.
           </p>
         </div>
-        <select
-          value={activeConnId}
-          onChange={(e) => setSelectedConnId(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-        >
-          <option value="">Select Git Connection to Provision...</option>
-          {connections.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.provider}: {c.organization}
-            </option>
-          ))}
-        </select>
-      </div>
+
+        <div className="min-w-[16rem]">
+          <label
+            htmlFor={`${baseId}-git-conn`}
+            className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+          >
+            Target Git Connection
+          </label>
+          <select
+            id={`${baseId}-git-conn`}
+            value={activeConnId}
+            onChange={(e) => setSelectedConnId(e.target.value)}
+            className="input-material mt-1 w-full"
+          >
+            <option value="">Select Git Connection to Provision...</option>
+            {connections.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.provider}: {c.organization}
+              </option>
+            ))}
+          </select>
+        </div>
+      </header>
 
       {banner && (
         <div
-          className={`rounded-lg border px-4 py-3 text-sm ${
-            banner.kind === "ok"
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-              : "border-rose-500/40 bg-rose-500/10 text-rose-200"
-          }`}
+          role={banner.kind === "err" ? "alert" : "status"}
+          className="surface-card flex items-center gap-2.5 px-4 py-3 text-sm"
+          style={{
+            borderColor: banner.kind === "ok" ? "var(--accent-success)" : "var(--accent-danger)",
+            backgroundColor:
+              banner.kind === "ok" ? "var(--accent-success-soft)" : "var(--accent-danger-soft)",
+            color: banner.kind === "ok" ? "var(--accent-success)" : "var(--accent-danger)"
+          }}
         >
-          {banner.text}
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{banner.text}</span>
         </div>
       )}
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex items-center gap-2">
-          <Layers className="h-5 w-5 text-sky-400" />
-          <h2 className="text-base font-semibold text-white">Platform &amp; Foundation Repositories</h2>
+      <section className="surface-card p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Layers className="h-5 w-5 text-[var(--accent-primary)]" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              Platform &amp; Foundation Repositories
+            </h2>
+          </div>
+          <span className="tabular-nums text-xs text-[var(--text-muted)]">
+            {blueprints.length} blueprints
+          </span>
         </div>
+
         <div className="mt-4 grid gap-3 md:grid-cols-2">
-          {blueprints.map((bp) => (
-            <div
-              key={bp.key}
-              className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-4"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="rounded bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase text-sky-300">
-                    {bp.hierarchyLevel}
-                  </span>
-                  {bp.initialized ? (
-                    <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
-                      <CheckCircle2 className="h-3 w-3" /> Initialized
+          {blueprints.map((bp) => {
+            const isGatewayBlueprint =
+              bp.key === "ai-gateway-americas" ||
+              bp.key === "ai-gateway-asia" ||
+              bp.key === "ai-gateway-australia";
+
+            return (
+              <article
+                key={bp.key}
+                className="surface-inset flex flex-col justify-between p-4 transition-colors hover:border-[var(--border-strong)]"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide"
+                      style={{
+                        backgroundColor: "var(--accent-primary-soft)",
+                        color: "var(--accent-primary)"
+                      }}
+                    >
+                      {bp.hierarchyLevel}
+                    </span>
+                    {bp.initialized ? (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+                        style={{
+                          backgroundColor: "var(--accent-success-soft)",
+                          color: "var(--accent-success)"
+                        }}
+                      >
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> Initialized
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] text-[var(--text-muted)]">
+                        Not Provisioned
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="mt-2.5 font-mono text-sm font-semibold text-[var(--text-primary)]">
+                    {bp.repoName}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {bp.purpose}
+                  </p>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-[11px]">
+                  <div className="min-w-0 space-y-0.5 font-mono text-[var(--text-muted)]">
+                    <div className="truncate">PL: {bp.pipelineName}</div>
+                    {bp.stateKey && (
+                      <div className="truncate text-[var(--accent-purple)]">
+                        State: {bp.stateKey}
+                      </div>
+                    )}
+                  </div>
+                  {isGatewayBlueprint ? (
+                    <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
+                      Provision in AI Landing Zone
                     </span>
                   ) : (
-                    <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400">
-                      Not Provisioned
-                    </span>
-                  )}
-                </div>
-                <div className="mt-2 font-mono text-sm font-semibold text-white">{bp.repoName}</div>
-                <p className="mt-1 text-xs text-slate-400">{bp.purpose}</p>
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3 text-[11px]">
-                <div className="space-y-0.5 font-mono text-slate-400">
-                  <div>PL: {bp.pipelineName}</div>
-                  {bp.stateKey && <div className="text-purple-300">State: {bp.stateKey}</div>}
-                </div>
-                {bp.key !== "ai-gateway-americas" &&
-                  bp.key !== "ai-gateway-asia" &&
-                  bp.key !== "ai-gateway-australia" && (
                     <button
                       type="button"
                       disabled={!activeConnId || provisionMutation.isPending}
@@ -123,61 +174,81 @@ export function LandingZonesPage() {
                           createPullRequest: true
                         })
                       }
-                      className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-40"
+                      className="btn-primary !min-h-[2rem] !px-3 !py-1 !text-xs"
                     >
-                      <FolderPlus className="h-3.5 w-3.5" /> Initialize
+                      <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Initialize
                     </button>
                   )}
-              </div>
-            </div>
-          ))}
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex items-center gap-2">
-          <Shield className="h-5 w-5 text-emerald-400" />
-          <h2 className="text-base font-semibold text-white">Level 3 Workload Landing Zones</h2>
+      <section className="surface-card p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Shield className="h-5 w-5 text-[var(--accent-success)]" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              Level 3 Workload Landing Zones
+            </h2>
+          </div>
+          <span className="tabular-nums text-xs text-[var(--text-muted)]">
+            {workloads.length} active
+          </span>
         </div>
+
         {workloads.length === 0 ? (
-          <p className="mt-3 text-xs text-slate-500">
+          <div className="surface-inset mt-4 p-5 text-center text-xs text-[var(--text-muted)]">
             No Level 3 workloads registered yet. Generate infrastructure in Workloads &amp; Codegen
             or AI Landing Zone to create workload entries.
-          </p>
+          </div>
         ) : (
           <div className="mt-4 space-y-3">
             {workloads.map((wl) => (
-              <div
-                key={wl.id}
-                className="rounded-lg border border-slate-800 bg-slate-950/60 p-4 text-xs"
-              >
+              <article key={wl.id} className="surface-inset p-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-white">{wl.name}</span>
-                    <span className="rounded bg-purple-500/15 px-2 py-0.5 text-[11px] text-purple-300">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-[var(--text-primary)]">
+                      {wl.name}
+                    </span>
+                    <span
+                      className="rounded-md px-2 py-0.5 text-[11px] font-medium"
+                      style={{
+                        backgroundColor: "var(--accent-purple-soft)",
+                        color: "var(--accent-purple)"
+                      }}
+                    >
                       {wl.workloadType}
                     </span>
-                    <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
+                    <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
                       {wl.region}
                     </span>
                   </div>
-                  <span className="font-mono text-slate-400">{wl.architecturePattern}</span>
+                  <span className="font-mono text-[var(--text-muted)]">
+                    {wl.architecturePattern}
+                  </span>
                 </div>
                 <div className="mt-3 grid gap-2 sm:grid-cols-3">
                   {wl.environments.map((env) => (
                     <div
                       key={env.id}
-                      className="rounded border border-slate-800 bg-slate-900/60 p-2.5 font-mono text-[11px]"
+                      className="surface-card p-3 font-mono text-[11px]"
                     >
-                      <div className="font-semibold uppercase text-emerald-300">
+                      <div className="font-semibold uppercase text-[var(--accent-success)]">
                         {env.environmentCode}
                       </div>
-                      <div className="mt-1 text-slate-400">{env.variableGroupName}</div>
-                      <div className="mt-0.5 truncate text-purple-300">{env.stateKey}</div>
+                      <div className="mt-1 truncate text-[var(--text-secondary)]">
+                        {env.variableGroupName}
+                      </div>
+                      <div className="mt-0.5 truncate text-[var(--accent-purple)]">
+                        {env.stateKey}
+                      </div>
                     </div>
                   ))}
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         )}

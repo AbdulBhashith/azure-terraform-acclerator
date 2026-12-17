@@ -35,34 +35,48 @@ export function ResourceCatalogPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-white">Azure Verified Modules (AVM) Catalog</h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <h1 className="font-editorial text-3xl font-medium tracking-tight" style={{ color: "var(--text-primary)" }}>
+            Azure Verified Modules (AVM) Catalog
+          </h1>
+          <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
             Official pinned Microsoft AVM modules wrapped with enterprise naming, tags, private
             networking, and diagnostic guardrails.
           </p>
         </div>
         <div className="relative w-72">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+          <Search
+            className="pointer-events-none absolute left-3 top-2.5 h-4 w-4"
+            style={{ color: "var(--text-muted)" }}
+          />
           <input
+            aria-label="Search AVM catalog"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search AKS, VNet, Foundry, Search..."
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 py-2 pl-9 pr-3 text-xs text-white focus:border-sky-500 focus:outline-none"
+            className="input-material w-full pl-9"
           />
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Resource categories">
         {CATEGORIES.map((cat) => (
           <button
             key={cat}
             type="button"
+            role="tab"
+            aria-selected={category === cat}
             onClick={() => setCategory(cat)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+            className="rounded-lg px-3 py-1.5 text-xs font-medium transition"
+            style={
               category === cat
-                ? "bg-sky-600 text-white"
-                : "border border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white"
-            }`}
+                ? {
+                    backgroundColor: "var(--bg-surface)",
+                    color: "var(--text-primary)",
+                    border: "1px solid var(--border-strong)",
+                    boxShadow: "var(--shadow-card)"
+                  }
+                : { color: "var(--text-secondary)" }
+            }
           >
             {cat}
           </button>
@@ -76,76 +90,113 @@ export function ResourceCatalogPage() {
               key={mod.catalogKey}
               type="button"
               onClick={() => setSelectedKey(mod.catalogKey)}
-              className={`w-full rounded-xl border p-4 text-left transition ${
+              className="surface-card w-full p-4 text-left transition"
+              style={
                 selected?.catalogKey === mod.catalogKey
-                  ? "border-sky-500/60 bg-sky-500/10"
-                  : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
-              }`}
+                  ? { borderColor: "var(--accent-primary)" }
+                  : undefined
+              }
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
                   {mod.isAiLzReference ? (
-                    <Bot className="h-4 w-4 shrink-0 text-purple-400" />
+                    <Bot className="h-4 w-4 shrink-0" style={{ color: "var(--accent-purple)" }} />
                   ) : (
-                    <Blocks className="h-4 w-4 shrink-0 text-sky-400" />
+                    <Blocks className="h-4 w-4 shrink-0" style={{ color: "var(--accent-primary)" }} />
                   )}
-                  <span className="text-sm font-semibold text-white">{mod.resourceName}</span>
+                  <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                    {mod.resourceName}
+                  </span>
                 </div>
-                <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
+                <span
+                  className="rounded px-2 py-0.5 font-mono text-[11px] font-medium"
+                  style={{
+                    backgroundColor: "var(--accent-success-soft)",
+                    color: "var(--accent-success)"
+                  }}
+                >
                   v{mod.pinnedVersion}
                 </span>
               </div>
-              <p className="mt-1.5 line-clamp-2 text-xs text-slate-400">{mod.description}</p>
+              <p className="mt-1.5 line-clamp-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+                {mod.description}
+              </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="rounded bg-slate-950 px-2 py-0.5 text-slate-300">{mod.category}</span>
-                <span className="truncate font-mono text-slate-500">{mod.avmSource}</span>
+                <span
+                  className="rounded px-2 py-0.5"
+                  style={{ backgroundColor: "var(--bg-surface-subtle)", color: "var(--text-secondary)" }}
+                >
+                  {mod.category}
+                </span>
+                <span className="truncate font-mono" style={{ color: "var(--text-muted)" }}>
+                  {mod.avmSource}
+                </span>
               </div>
             </button>
           ))}
         </div>
 
         {selected && (
-          <div className="space-y-5 rounded-xl border border-slate-800 bg-slate-900/60 p-6 lg:col-span-7">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+          <div className="surface-card space-y-5 p-6 lg:col-span-7">
+            <div
+              className="flex flex-wrap items-start justify-between gap-3 border-b pb-4"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-lg font-semibold text-white">{selected.resourceName}</h2>
-                  <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-xs text-emerald-300">
+                  <h2 className="text-lg font-semibold" style={{ color: "var(--text-primary)" }}>
+                    {selected.resourceName}
+                  </h2>
+                  <span
+                    className="rounded px-2 py-0.5 font-mono text-xs"
+                    style={{
+                      backgroundColor: "var(--accent-success-soft)",
+                      color: "var(--accent-success)"
+                    }}
+                  >
                     Pinned {selected.pinnedVersion}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-400">{selected.description}</p>
+                <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                  {selected.description}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => navigate(`/workloads?resource=${selected.catalogKey}`)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-500"
+                className="btn-primary"
               >
-                Generate Terraform <ArrowRight className="h-3.5 w-3.5" />
+                Open in Studio <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
 
             <div className="grid gap-3 text-xs sm:grid-cols-2">
-              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-slate-500">Official AVM Source</div>
-                <div className="mt-1 font-mono text-sky-300 break-all">{selected.avmSource}</div>
+              <div className="surface-inset p-3">
+                <div style={{ color: "var(--text-muted)" }}>Official AVM Source</div>
+                <div className="mt-1 break-all font-mono" style={{ color: "var(--accent-primary)" }}>
+                  {selected.avmSource}
+                </div>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-slate-500">Enterprise Wrapper Module</div>
-                <div className="mt-1 font-mono text-emerald-300 break-all">
+              <div className="surface-inset p-3">
+                <div style={{ color: "var(--text-muted)" }}>Enterprise Wrapper Module</div>
+                <div className="mt-1 break-all font-mono" style={{ color: "var(--accent-success)" }}>
                   {selected.enterpriseWrapperPath}
                 </div>
               </div>
             </div>
 
             <div>
-              <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-                <ShieldCheck className="h-4 w-4 text-emerald-400" /> Enforced Security &amp; Governance
+              <h3
+                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <ShieldCheck className="h-4 w-4" style={{ color: "var(--accent-success)" }} /> Enforced
+                Security &amp; Governance
               </h3>
-              <ul className="mt-2 space-y-1 text-xs text-slate-300">
+              <ul className="mt-2 space-y-1 text-xs" style={{ color: "var(--text-secondary)" }}>
                 {selected.securityControls.map((ctrl) => (
                   <li key={ctrl} className="flex items-center gap-2">
-                    <Lock className="h-3 w-3 shrink-0 text-amber-400" />
+                    <Lock className="h-3 w-3 shrink-0" style={{ color: "var(--accent-warning)" }} />
                     <span>{ctrl}</span>
                   </li>
                 ))}
@@ -153,32 +204,45 @@ export function ResourceCatalogPage() {
             </div>
 
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <h3
+                className="text-xs font-semibold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
                 Configurable Schema Inputs ({selected.inputsSchema.length})
               </h3>
               <div className="mt-2 overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-800 text-slate-500">
+                  <caption className="sr-only">AVM module input schema</caption>
+                  <thead
+                    className="border-b"
+                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
+                  >
                     <tr>
-                      <th className="py-1.5 pr-3">Property</th>
-                      <th className="py-1.5 pr-3">Type</th>
-                      <th className="py-1.5 pr-3">Req</th>
-                      <th className="py-1.5">Default</th>
+                      <th scope="col" className="py-1.5 pr-3 font-medium">Property</th>
+                      <th scope="col" className="py-1.5 pr-3 font-medium">Type</th>
+                      <th scope="col" className="py-1.5 pr-3 font-medium">Req</th>
+                      <th scope="col" className="py-1.5 font-medium">Default</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60">
+                  <tbody className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
                     {selected.inputsSchema.map((f) => (
                       <tr key={f.name}>
-                        <td className="py-1.5 pr-3 font-mono text-sky-300">{f.name}</td>
-                        <td className="py-1.5 pr-3 text-slate-400">{f.type}</td>
-                        <td className="py-1.5 pr-3">
-                          {f.required ? (
-                            <span className="text-amber-300">Required</span>
-                          ) : (
-                            <span className="text-slate-500">Optional</span>
-                          )}
+                        <td className="py-1.5 pr-3 font-mono" style={{ color: "var(--accent-primary)" }}>
+                          {f.name}
                         </td>
-                        <td className="py-1.5 font-mono text-slate-300">
+                        <td className="py-1.5 pr-3" style={{ color: "var(--text-secondary)" }}>
+                          {f.type}
+                        </td>
+                        <td className="py-1.5 pr-3">
+                          <span
+                            style={{
+                              color: f.required ? "var(--accent-warning)" : "var(--text-muted)"
+                            }}
+                          >
+                            {f.required ? "Required" : "Optional"}
+                          </span>
+                        </td>
+                        <td className="py-1.5 font-mono" style={{ color: "var(--text-primary)" }}>
                           {JSON.stringify(f.defaultValue)}
                         </td>
                       </tr>
@@ -188,45 +252,14 @@ export function ResourceCatalogPage() {
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Module Outputs
-                </h3>
-                <ul className="mt-2 space-y-1 font-mono text-xs text-slate-400">
-                  {selected.outputs.map((o) => (
-                    <li key={o.name}>
-                      <span className="text-purple-300">{o.name}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Dependencies
-                </h3>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {selected.dependencies.length > 0 ? (
-                    selected.dependencies.map((d) => (
-                      <span
-                        key={d}
-                        className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300"
-                      >
-                        {d}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-xs text-slate-500">Standalone root resource</span>
-                  )}
-                </div>
-              </div>
-            </div>
-
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <h3
+                className="text-xs font-semibold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
                 Terraform HCL Reference
               </h3>
-              <pre className="mt-2 overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs text-slate-200">
+              <pre className="code-block mt-2 overflow-x-auto p-3.5 text-xs">
                 <code>{selected.exampleHcl}</code>
               </pre>
             </div>

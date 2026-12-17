@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, Lock, Play, Rocket, Terminal } from "lucide-react";
+import { CheckCircle2, Eye, Lock, Play, Rocket, Terminal } from "lucide-react";
 import type { HierarchyLevel, Level3WorkloadKind, RegionalZone } from "@tfai/shared";
 import { api } from "../api/client";
 
 export function DeploymentsPage() {
   const qc = useQueryClient();
+  const baseId = useId();
   const gitQuery = useQuery({ queryKey: ["git-connections"], queryFn: api.listGitConnections });
   const depQuery = useQuery({ queryKey: ["deployments"], queryFn: api.listDeployments });
   const envQuery = useQuery({ queryKey: ["environments"], queryFn: api.listEnvironments });
@@ -53,36 +54,50 @@ export function DeploymentsPage() {
     onError: (e: Error) => setBanner({ kind: "err", text: e.message })
   });
 
+  const deployments = depQuery.data?.deployments ?? [];
+
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold text-white">Azure DevOps Pipelines &amp; Deployments</h1>
-        <p className="mt-1 text-sm text-slate-400">
+      <header className="border-b border-[var(--border-subtle)] pb-5">
+        <h1 className="font-editorial text-3xl font-medium tracking-tight text-[var(--text-primary)]">
+          Azure DevOps Pipelines &amp; Deployments
+        </h1>
+        <p className="mt-1.5 max-w-3xl text-sm text-[var(--text-secondary)]">
           Generate centralized 13-stage YAML pipelines, trigger environment deployments, enforce
           production approvals, and stream stage execution logs.
         </p>
-      </div>
+      </header>
 
       {banner && (
         <div
-          className={`rounded-lg border px-4 py-3 text-sm ${
-            banner.kind === "ok"
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-              : "border-rose-500/40 bg-rose-500/10 text-rose-200"
-          }`}
+          role={banner.kind === "err" ? "alert" : "status"}
+          className="surface-card flex items-center gap-2.5 px-4 py-3 text-sm"
+          style={{
+            borderColor: banner.kind === "ok" ? "var(--accent-success)" : "var(--accent-danger)",
+            backgroundColor:
+              banner.kind === "ok" ? "var(--accent-success-soft)" : "var(--accent-danger-soft)",
+            color: banner.kind === "ok" ? "var(--accent-success)" : "var(--accent-danger)"
+          }}
         >
-          {banner.text}
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{banner.text}</span>
         </div>
       )}
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-        <div className="grid gap-3 sm:grid-cols-4">
+      <section className="surface-card space-y-5 p-5 sm:p-6">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="block text-xs text-slate-400">Azure DevOps Connection</label>
+            <label
+              htmlFor={`${baseId}-ado-conn`}
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Azure DevOps Connection
+            </label>
             <select
+              id={`${baseId}-ado-conn`}
               value={activeConn?.id ?? ""}
               onChange={(e) => setGitConnectionId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="input-material mt-1.5 w-full"
             >
               <option value="">Select ADO Connection...</option>
               {adoConnections.map((c) => (
@@ -93,11 +108,17 @@ export function DeploymentsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Level</label>
+            <label
+              htmlFor={`${baseId}-level`}
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Level
+            </label>
             <select
+              id={`${baseId}-level`}
               value={level}
               onChange={(e) => setLevel(e.target.value as Exclude<HierarchyLevel, "shared">)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="input-material mt-1.5 w-full"
             >
               <option value="level3">Level 3 (Workload)</option>
               <option value="platform_ai_gateway">Platform AI Gateway</option>
@@ -107,12 +128,18 @@ export function DeploymentsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Workload Kind</label>
+            <label
+              htmlFor={`${baseId}-kind`}
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Workload Kind
+            </label>
             <select
+              id={`${baseId}-kind`}
               disabled={level !== "level3"}
               value={workloadKind}
               onChange={(e) => setWorkloadKind(e.target.value as Level3WorkloadKind)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white disabled:opacity-40"
+              className="input-material mt-1.5 w-full"
             >
               <option value="ai-agent">ai-agent</option>
               <option value="ai-ml">ai-ml</option>
@@ -121,23 +148,35 @@ export function DeploymentsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Application</label>
+            <label
+              htmlFor={`${baseId}-app`}
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Application
+            </label>
             <input
+              id={`${baseId}-app`}
               disabled={level !== "level3"}
               value={application}
               onChange={(e) => setApplication(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white disabled:opacity-40"
+              className="input-material mt-1.5 w-full"
             />
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="block text-xs text-slate-400">Region</label>
+            <label
+              htmlFor={`${baseId}-region`}
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Region
+            </label>
             <select
+              id={`${baseId}-region`}
               value={region}
               onChange={(e) => setRegion(e.target.value as RegionalZone)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="input-material mt-1.5 w-full"
             >
               <option value="asia">asia</option>
               <option value="americas">americas</option>
@@ -145,11 +184,17 @@ export function DeploymentsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Target Environment</label>
+            <label
+              htmlFor={`${baseId}-env`}
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Target Environment
+            </label>
             <select
+              id={`${baseId}-env`}
               value={environment}
               onChange={(e) => setEnvironment(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="input-material mt-1.5 w-full"
             >
               {(envQuery.data?.environments ?? []).map((e) => (
                 <option key={e.code} value={e.code}>
@@ -159,35 +204,48 @@ export function DeploymentsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Repository Name</label>
+            <label
+              htmlFor={`${baseId}-repo`}
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Repository Name
+            </label>
             <input
+              id={`${baseId}-repo`}
               value={repositoryName}
               onChange={(e) => setRepositoryName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white"
+              className="input-material mt-1.5 w-full font-mono"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400">Branch</label>
+            <label
+              htmlFor={`${baseId}-branch`}
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Branch
+            </label>
             <input
+              id={`${baseId}-branch`}
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white"
+              className="input-material mt-1.5 w-full font-mono"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <div className="flex items-center gap-2 text-xs text-amber-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
+          <div className="flex items-center gap-2 text-xs text-[var(--accent-warning)]">
             {environment === "prd" && (
               <>
-                <Lock className="h-3.5 w-3.5" />
+                <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Production approval gate is enforced and cannot be bypassed.</span>
               </>
             )}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              disabled={previewMutation.isPending}
               onClick={() =>
                 previewMutation.mutate({
                   level,
@@ -197,9 +255,10 @@ export function DeploymentsPage() {
                   environments: (envQuery.data?.environments ?? []).map((e) => e.code)
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-200 hover:bg-slate-800"
+              className="btn-secondary"
             >
-              <Eye className="h-3.5 w-3.5" /> Preview Pipeline YAML
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              {previewMutation.isPending ? "Generating YAML..." : "Preview Pipeline YAML"}
             </button>
             <button
               type="button"
@@ -217,76 +276,159 @@ export function DeploymentsPage() {
                   branch
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-40"
+              className="btn-primary"
             >
-              <Play className="h-3.5 w-3.5" /> Trigger Pipeline
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              {triggerMutation.isPending ? "Triggering..." : "Trigger Pipeline"}
             </button>
           </div>
         </div>
 
         {previewYaml && (
-          <pre className="max-h-72 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs text-emerald-300">
+          <pre className="code-block max-h-80 overflow-auto p-4 text-xs leading-relaxed">
             <code>{previewYaml}</code>
           </pre>
         )}
       </section>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex items-center gap-2">
-          <Rocket className="h-5 w-5 text-sky-400" />
-          <h2 className="text-base font-semibold text-white">Deployment History</h2>
+      <section className="surface-card p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Rocket className="h-5 w-5 text-[var(--accent-primary)]" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              Deployment History
+            </h2>
+          </div>
+          <span className="tabular-nums text-xs text-[var(--text-muted)]">
+            {deployments.length} runs
+          </span>
         </div>
-        <div className="mt-3 overflow-x-auto">
+
+        <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-800 text-slate-400">
+            <caption className="sr-only">
+              Pipeline deployment runs with target environments, Terraform state keys, and logs
+            </caption>
+            <thead className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
               <tr>
-                <th className="py-2 pr-4">Pipeline</th>
-                <th className="py-2 pr-4">Env</th>
-                <th className="py-2 pr-4">State Key</th>
-                <th className="py-2 pr-4">Status</th>
-                <th className="py-2">Actions</th>
+                <th scope="col" className="py-2.5 pr-4 font-medium">
+                  Pipeline
+                </th>
+                <th scope="col" className="py-2.5 pr-4 font-medium">
+                  Env
+                </th>
+                <th scope="col" className="py-2.5 pr-4 font-medium">
+                  State Key
+                </th>
+                <th scope="col" className="py-2.5 pr-4 font-medium">
+                  Status
+                </th>
+                <th scope="col" className="py-2.5 font-medium">
+                  Actions
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
-              {(depQuery.data?.deployments ?? []).map((d) => (
-                <tr key={d.id}>
-                  <td className="py-2 pr-4 font-mono text-white">{d.pipelineName}</td>
-                  <td className="py-2 pr-4 uppercase text-sky-300">{d.environmentCode}</td>
-                  <td className="py-2 pr-4 font-mono text-purple-300">{d.stateKey}</td>
-                  <td className="py-2 pr-4 uppercase text-amber-300">{d.status}</td>
-                  <td className="py-2">
-                    {activeConn && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            const res = await api.getDeploymentLogs(d.id, activeConn.id);
-                            setLogsView({ timeline: res.timeline, logs: res.logs });
-                          } catch (err) {
-                            setBanner({ kind: "err", text: (err as Error).message });
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 text-sky-400 hover:underline"
-                      >
-                        <Terminal className="h-3.5 w-3.5" /> Logs
-                      </button>
-                    )}
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {deployments.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-[var(--text-muted)]">
+                    No pipeline runs recorded yet.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                deployments.map((d) => (
+                  <tr key={d.id}>
+                    <td className="py-2.5 pr-4 font-mono font-medium text-[var(--text-primary)]">
+                      {d.pipelineName}
+                    </td>
+                    <td className="py-2.5 pr-4">
+                      <span
+                        className="inline-block rounded px-2 py-0.5 text-[10px] font-semibold uppercase"
+                        style={{
+                          backgroundColor: "var(--accent-primary-soft)",
+                          color: "var(--accent-primary)"
+                        }}
+                      >
+                        {d.environmentCode}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono text-[var(--accent-purple)]">
+                      {d.stateKey}
+                    </td>
+                    <td className="py-2.5 pr-4">
+                      <span
+                        className="inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase"
+                        style={{
+                          backgroundColor: "var(--accent-warning-soft)",
+                          color: "var(--accent-warning)"
+                        }}
+                      >
+                        {d.status}
+                      </span>
+                    </td>
+                    <td className="py-2.5">
+                      {activeConn && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await api.getDeploymentLogs(d.id, activeConn.id);
+                              setLogsView({ timeline: res.timeline, logs: res.logs });
+                            } catch (err) {
+                              setBanner({ kind: "err", text: (err as Error).message });
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+                        >
+                          <Terminal className="h-3.5 w-3.5" aria-hidden="true" /> Logs
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
 
         {logsView && (
-          <div className="mt-4 space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs">
-            <div className="font-semibold text-white">Pipeline Stage Timeline &amp; Logs</div>
-            {logsView.logs.map((l) => (
-              <div key={l.stageName} className="rounded border border-slate-800 p-2.5">
-                <div className="font-mono text-sky-300">{l.stageName}</div>
-                <pre className="mt-1 whitespace-pre-wrap text-[11px] text-slate-300">{l.text}</pre>
+          <div className="surface-inset mt-5 space-y-3 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-[var(--text-primary)]">
+                Pipeline Stage Timeline &amp; Logs
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLogsView(null)}
+                className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                Close logs
+              </button>
+            </div>
+            {logsView.timeline.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {logsView.timeline.map((step) => (
+                  <span
+                    key={step.id}
+                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--text-secondary)]"
+                  >
+                    {step.name}: {step.result ?? step.state}
+                  </span>
+                ))}
               </div>
-            ))}
+            )}
+            <div className="space-y-2.5">
+              {logsView.logs.map((l) => (
+                <div key={l.stageName} className="surface-card overflow-hidden p-3">
+                  <div className="mb-2 font-mono text-xs font-semibold text-[var(--accent-primary)]">
+                    {l.stageName}
+                  </div>
+                  <pre className="code-block max-h-60 overflow-auto p-3 text-[11px] leading-relaxed whitespace-pre-wrap">
+                    {l.text}
+                  </pre>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>
