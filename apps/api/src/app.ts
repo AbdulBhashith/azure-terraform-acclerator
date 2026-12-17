@@ -11,6 +11,7 @@ import {
   verifySessionToken,
   type AuthSession
 } from "./services/security/rbac.js";
+import { redactSecrets } from "./services/security/crypto.js";
 import { registerAiLandingZoneRoutes } from "./routes/ai-lz.js";
 import { registerAuditRoutes } from "./routes/audit.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -51,6 +52,18 @@ export async function buildApp(config: AppConfig): Promise<BuiltApp> {
         (request as typeof request & { authSession?: AuthSession }).authSession = session;
       }
     }
+  });
+
+  app.addHook("onSend", async (_request, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Referrer-Policy", "no-referrer");
+  });
+
+  app.setErrorHandler((err, _request, reply) => {
+    const status = (err as { statusCode?: number }).statusCode ?? 500;
+    const message = redactSecrets((err as Error).message || "Internal server error");
+    return reply.code(status).send({ error: message });
   });
 
   app.addHook("onClose", async () => {
