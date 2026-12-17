@@ -5,6 +5,9 @@ An enterprise self-service platform for generating, validating, merging, and dep
 > **Core Workflow:**  
 > `Sign In` → `Connect Git & Initialize AVM Modules` → `Level 0 (Foundation)` → `Level 1 (Central Governance)` → `Level 2 (Hub & Spoke Regions)` → `Level 3 (.tfvars Workloads & Multi-Resource PR)` → `Pipeline Deployment`
 
+> [!WARNING]
+> **Test with Local Gitea First (`dev-local` branch):** Running InfraFlow against a live GitHub or Azure DevOps account will automatically create multiple repositories (Shared Modules, Level 0, Level 1, Level 2, and Level 3) and Pull Requests, which can clutter your account or cause confusion. Use the **`dev-local`** branch with local **Gitea** and **Floci** first before connecting a production Git provider.
+
 ---
 
 ## Key Capabilities
