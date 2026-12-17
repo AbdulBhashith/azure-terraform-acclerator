@@ -5,11 +5,12 @@ import { eq } from "drizzle-orm";
 import {
   resolveResourceFileBase,
   type AvmModuleCatalogEntry,
-  type AvmModuleType
+  type AvmModuleType,
+  type CatalogInputField
 } from "@tfai/shared";
 import type { AppDb } from "../../db/database.js";
 import { avmModules } from "../../db/schema.js";
-import { listCatalogModules, resolveRepoRoot } from "../catalog/catalog-service.js";
+import { listCatalogModules, mergeWithOfficialInputs, resolveRepoRoot } from "../catalog/catalog-service.js";
 
 export interface OfficialAvmSnapshotItem {
   moduleType: AvmModuleType;
@@ -218,8 +219,29 @@ export async function syncOfficialAvmToDatabase(
   for (const item of items) {
     const bySrc = existingBySource.get(item.avmSource.toLowerCase());
     const byKey = existingByKey.get(item.moduleName);
-    if (bySrc || byKey) {
-      // Preserve existing curated YAML schemas cleanly; update attribution metadata only if needed
+    const existingRow = bySrc ?? byKey;
+    if (existingRow) {
+      // Enrich legacy placeholder-only synced rows with full Terraform Registry inputs cleanly
+      try {
+        const parsedSchema = JSON.parse(existingRow.inputsSchemaJson) as {
+          fields?: CatalogInputField[];
+        };
+        if ((parsedSchema.fields?.length ?? 0) <= 3) {
+          const enriched = mergeWithOfficialInputs(parsedSchema.fields ?? [], item.avmSource);
+          if (enriched.length > (parsedSchema.fields?.length ?? 0)) {
+            await db
+              .update(avmModules)
+              .set({
+                inputsSchemaJson: JSON.stringify({ ...parsedSchema, fields: enriched }),
+                updatedAt: now
+              })
+              .where(eq(avmModules.id, existingRow.id));
+            synced++;
+          }
+        }
+      } catch {
+        // Ignore malformed legacy metadata
+      }
       continue;
     }
 
@@ -236,7 +258,7 @@ export async function syncOfficialAvmToDatabase(
           ? "utilities"
           : "resources";
 
-    const baselineFields =
+    const baselineFields: CatalogInputField[] =
       item.moduleType === "utility"
         ? [
             {
@@ -287,7 +309,7 @@ export async function syncOfficialAvmToDatabase(
         tfFileBase: fileBase,
         description: item.description,
         exampleHcl: `module "${fileBase}" {\n  source  = "${item.avmSource}"\n  version = "${item.pinnedVersion}"\n}`,
-        fields: baselineFields
+        fields: mergeWithOfficialInputs(baselineFields, item.avmSource)
       }),
       enterpriseDefaultsJson: JSON.stringify({ enable_telemetry: true }),
       securityControlsJson: JSON.stringify([

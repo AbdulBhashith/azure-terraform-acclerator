@@ -58,8 +58,27 @@ export interface TerraformGenerationPreview {
   existingFiles: Record<string, string>;
   referencedModuleSource?: string;
   referencedModuleFiles?: Record<string, string>;
+  resourcesSummary?: Array<{
+    catalogKey: string;
+    resourceName: string;
+    tfvarsPath: string;
+  }>;
   validation: ValidationReport;
   inspectionBefore: HclInspectionResult;
+}
+
+export interface ResourceGroupBinding {
+  mode: "create_new" | "use_existing";
+  name: string;
+}
+
+export interface ResourceDependencyBindings {
+  vnetName?: string;
+  subnetName?: string;
+  nsgName?: string;
+  nicName?: string;
+  publicIpName?: string;
+  logAnalyticsName?: string;
 }
 
 export interface GenerateTerraformRequest {
@@ -73,7 +92,37 @@ export interface GenerateTerraformRequest {
   costCenter: string;
   component?: string;
   sourceMode?: "official_avm" | "enterprise_wrapper";
+  resourceGroup?: ResourceGroupBinding;
+  dependencies?: ResourceDependencyBindings;
   properties: Record<string, unknown>;
+  gitConnectionId?: string;
+  repositoryName?: string;
+  baseBranch?: string;
+  existingFiles?: Record<string, string>;
+  resolutionMode?: "safe_merge" | "apply_approved_updates";
+  approvedBlockKeys?: string[];
+}
+
+export interface GenerateBatchResourceItem {
+  catalogKey: string;
+  properties: Record<string, unknown>;
+  sourceMode?: "official_avm" | "enterprise_wrapper";
+  resourceGroup?: ResourceGroupBinding;
+  dependencies?: ResourceDependencyBindings;
+}
+
+export interface GenerateBatchTerraformRequest {
+  resources: GenerateBatchResourceItem[];
+  level: Exclude<HierarchyLevel, "shared">;
+  workloadKind?: Level3WorkloadKind;
+  application: string;
+  region: RegionalZone;
+  azureLocation: string;
+  environment: string;
+  costCenter: string;
+  component?: string;
+  resourceGroup?: ResourceGroupBinding;
+  dependencies?: ResourceDependencyBindings;
   gitConnectionId?: string;
   repositoryName?: string;
   baseBranch?: string;

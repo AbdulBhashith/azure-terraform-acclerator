@@ -207,6 +207,19 @@ CREATE TABLE IF NOT EXISTS ai_provider_configs (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS workflow_state (
+  id TEXT PRIMARY KEY,
+  git_connected INTEGER NOT NULL DEFAULT 0,
+  subscription_configured INTEGER NOT NULL DEFAULT 0,
+  avm_synced INTEGER NOT NULL DEFAULT 0,
+  level0_completed_at TEXT,
+  level1_completed_at TEXT,
+  level2_completed_at TEXT,
+  level3_completed_at TEXT,
+  selected_level2_regions_json TEXT NOT NULL DEFAULT '["asia"]',
+  updated_at TEXT NOT NULL
+);
 `;
 
 function bindSqliteParams(params: unknown[]): SQLInputValue[] {

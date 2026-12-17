@@ -68,9 +68,15 @@ export function GitOperationsPage() {
     enabled: Boolean(
       activeConn?.id &&
         activeOrg &&
-        (activeConn.provider === "github" || Boolean(activeProject))
+        (activeConn.provider === "github" ||
+          activeConn.provider === "gitea" ||
+          Boolean(activeProject))
     )
   });
+
+  const [prTitle, setPrTitle] = useState("");
+  const [prTargetBranch, setPrTargetBranch] = useState("main");
+  const [prDescription, setPrDescription] = useState("");
 
   const branchesQuery = useQuery({
     queryKey: ["git-branches", activeConn?.id, selectedRepo, activeOrg, activeProject],
@@ -187,9 +193,48 @@ export function GitOperationsPage() {
   const deleteConnMutation = useMutation({
     mutationFn: api.deleteGitConnection,
     onSuccess: () => {
+      setSelectedConnId("");
+      setSelectedRepo("");
       void qc.invalidateQueries({ queryKey: ["git-connections"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
-    }
+    },
+    onError: (e: Error) => setStatusMessage({ kind: "err", text: e.message })
+  });
+
+  const createPrMutation = useMutation({
+    mutationFn: (payload: {
+      id: string;
+      repo: string;
+      body: Parameters<typeof api.createPullRequest>[2];
+    }) => api.createPullRequest(payload.id, payload.repo, payload.body),
+    onSuccess: (res) => {
+      setPrTitle("");
+      setPrDescription("");
+      setStatusMessage({
+        kind: "ok",
+        text: `Created Pull Request #${res.pullRequest.prNumber}: ${res.pullRequest.title}`
+      });
+      void qc.invalidateQueries({ queryKey: ["pull-requests"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (e: Error) => setStatusMessage({ kind: "err", text: e.message })
+  });
+
+  const syncPrMutation = useMutation({
+    mutationFn: ({ id, connId, org, proj }: { id: string; connId?: string; org?: string; proj?: string }) =>
+      api.syncPullRequest(id, {
+        connectionId: connId,
+        organization: org,
+        project: proj
+      }),
+    onSuccess: (res) => {
+      setStatusMessage({
+        kind: "ok",
+        text: `Synced PR #${res.pullRequest.prNumber} — status is '${res.pullRequest.status}'.`
+      });
+      void qc.invalidateQueries({ queryKey: ["pull-requests"] });
+    },
+    onError: (e: Error) => setStatusMessage({ kind: "err", text: e.message })
   });
 
   const pullRequests = prsQuery.data?.pullRequests ?? [];
@@ -642,38 +687,86 @@ export function GitOperationsPage() {
                 </div>
               </div>
               {selectedRepo && (
-                <form
-                  className="mt-3 flex gap-1.5 border-t border-[var(--border-subtle)] pt-3"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    createBranchMutation.mutate({
-                      id: activeConn.id,
-                      repo: selectedRepo,
-                      organization: activeOrg,
-                      project: activeProject || undefined,
-                      fromBranch: selectedBranch,
-                      newBranch: newBranchName
-                    });
-                  }}
-                >
-                  <label htmlFor={`${baseId}-new-branch`} className="sr-only">
-                    New branch name
-                  </label>
-                  <input
-                    id={`${baseId}-new-branch`}
-                    placeholder="feature/app-asia-dev-aks"
-                    value={newBranchName}
-                    onChange={(e) => setNewBranchName(e.target.value)}
-                    className="input-material min-w-0 flex-1 !min-h-[2rem] !px-2.5 !py-1 !text-xs font-mono"
-                  />
-                  <button
-                    type="submit"
-                    disabled={createBranchMutation.isPending}
-                    className="btn-primary !min-h-[2rem] !px-2.5 !py-1 !text-xs"
+                <div className="mt-3 space-y-3 border-t border-[var(--border-subtle)] pt-3">
+                  <form
+                    className="flex gap-1.5"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      createBranchMutation.mutate({
+                        id: activeConn.id,
+                        repo: selectedRepo,
+                        organization: activeOrg,
+                        project: activeProject || undefined,
+                        fromBranch: selectedBranch,
+                        newBranch: newBranchName
+                      });
+                    }}
                   >
-                    <Plus className="h-3 w-3" aria-hidden="true" /> Branch
-                  </button>
-                </form>
+                    <label htmlFor={`${baseId}-new-branch`} className="sr-only">
+                      New branch name
+                    </label>
+                    <input
+                      id={`${baseId}-new-branch`}
+                      placeholder="feature/app-eu-dev-aks"
+                      value={newBranchName}
+                      onChange={(e) => setNewBranchName(e.target.value)}
+                      className="input-material min-w-0 flex-1 !min-h-[2rem] !px-2.5 !py-1 !text-xs font-mono"
+                    />
+                    <button
+                      type="submit"
+                      disabled={createBranchMutation.isPending}
+                      className="btn-primary !min-h-[2rem] !px-2.5 !py-1 !text-xs"
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" /> Branch
+                    </button>
+                  </form>
+
+                  <form
+                    className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      createPrMutation.mutate({
+                        id: activeConn.id,
+                        repo: selectedRepo,
+                        body: {
+                          organization: activeOrg,
+                          project: activeProject || undefined,
+                          title: prTitle || `[INFRA] Update ${selectedRepo} (${selectedBranch})`,
+                          description: prDescription || "Submitted from TFAI Git & Pull Requests",
+                          sourceBranch: selectedBranch,
+                          targetBranch: prTargetBranch
+                        }
+                      });
+                    }}
+                  >
+                    <div className="text-[11px] font-semibold text-[var(--text-primary)]">
+                      Create Pull Request ({selectedBranch} → {prTargetBranch})
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        aria-label="Pull Request Title"
+                        placeholder="PR title..."
+                        value={prTitle}
+                        onChange={(e) => setPrTitle(e.target.value)}
+                        className="input-material min-w-0 flex-1 !min-h-[1.85rem] !px-2 !py-1 !text-xs"
+                      />
+                      <input
+                        aria-label="Target Base Branch"
+                        placeholder="main"
+                        value={prTargetBranch}
+                        onChange={(e) => setPrTargetBranch(e.target.value)}
+                        className="input-material w-20 !min-h-[1.85rem] !px-2 !py-1 !text-xs font-mono"
+                      />
+                      <button
+                        type="submit"
+                        disabled={createPrMutation.isPending || selectedBranch === prTargetBranch}
+                        className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
+                      >
+                        <GitPullRequest className="h-3 w-3" aria-hidden="true" /> PR
+                      </button>
+                    </div>
+                  </form>
+                </div>
               )}
             </div>
 
@@ -719,9 +812,18 @@ export function GitOperationsPage() {
               Tracked Pull Requests
             </h2>
           </div>
-          <span className="tabular-nums text-xs text-[var(--text-muted)]">
-            {pullRequests.length} total
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="tabular-nums text-xs text-[var(--text-muted)]">
+              {pullRequests.length} total
+            </span>
+            <button
+              type="button"
+              onClick={() => void prsQuery.refetch()}
+              className="btn-secondary !min-h-[1.75rem] !px-2.5 !py-1 !text-xs"
+            >
+              <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
+            </button>
+          </div>
         </div>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -743,7 +845,7 @@ export function GitOperationsPage() {
                   Status
                 </th>
                 <th scope="col" className="py-2.5 font-medium">
-                  Link
+                  Actions
                 </th>
               </tr>
             </thead>
@@ -751,7 +853,7 @@ export function GitOperationsPage() {
               {pullRequests.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-6 text-center text-[var(--text-muted)]">
-                    No pull requests tracked yet.
+                    No pull requests tracked yet. Create one from Terraform Studio or above.
                   </td>
                 </tr>
               ) : (
@@ -770,22 +872,45 @@ export function GitOperationsPage() {
                       <span
                         className="inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase"
                         style={{
-                          backgroundColor: "var(--accent-primary-soft)",
-                          color: "var(--accent-primary)"
+                          backgroundColor:
+                            pr.status === "merged"
+                              ? "var(--accent-success-soft)"
+                              : "var(--accent-primary-soft)",
+                          color:
+                            pr.status === "merged"
+                              ? "var(--accent-success)"
+                              : "var(--accent-primary)"
                         }}
                       >
                         {pr.status}
                       </span>
                     </td>
                     <td className="py-2.5">
-                      <a
-                        href={pr.prUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-medium text-[var(--accent-primary)] hover:underline"
-                      >
-                        Open
-                      </a>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          disabled={syncPrMutation.isPending}
+                          onClick={() =>
+                            syncPrMutation.mutate({
+                              id: pr.id,
+                              connId: activeConn?.id,
+                              org: activeOrg || undefined,
+                              proj: activeProject || undefined
+                            })
+                          }
+                          className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        >
+                          <RefreshCw className="h-3 w-3" aria-hidden="true" /> Sync
+                        </button>
+                        <a
+                          href={pr.prUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+                        >
+                          Open <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        </a>
+                      </div>
                     </td>
                   </tr>
                 ))

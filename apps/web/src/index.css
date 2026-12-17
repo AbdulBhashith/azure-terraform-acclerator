@@ -376,3 +376,20 @@ pre.code-block {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Crisp Optional Terraform input styling (subtle dashed cue without fading readability) */
+.field-optional-muted {
+  background-color: var(--bg-surface);
+  border: 1px dashed var(--border-strong);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.field-optional-muted:hover,
+.field-optional-muted:focus-within {
+  border-color: var(--accent-primary);
+}
+
+.field-optional-edited {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--accent-primary);
+}

@@ -70,6 +70,12 @@ stages:
               inlineScript: |
                 set -euo pipefail
                 cd "$(Pipeline.Workspace)/shared_modules/${{ parameters.moduleStackPath }}"
+                if [ -f "$(Pipeline.Workspace)/shared_modules/stacks/level1/versions.tf" ]; then
+                  cp -n "$(Pipeline.Workspace)/shared_modules/stacks/level1/versions.tf" . || true
+                fi
+                if [ -f "$(Pipeline.Workspace)/shared_modules/stacks/level1/providers.tf" ]; then
+                  cp -n "$(Pipeline.Workspace)/shared_modules/stacks/level1/providers.tf" . || true
+                fi
                 terraform init \
                   -backend-config="resource_group_name=$(BACKEND_RESOURCE_GROUP)" \
                   -backend-config="storage_account_name=$(BACKEND_STORAGE_ACCOUNT)" \
@@ -112,6 +118,12 @@ stages:
               inlineScript: |
                 set -euo pipefail
                 cd "$(Pipeline.Workspace)/shared_modules/${{ parameters.moduleStackPath }}"
+                if [ -f "$(Pipeline.Workspace)/shared_modules/stacks/level1/versions.tf" ]; then
+                  cp -n "$(Pipeline.Workspace)/shared_modules/stacks/level1/versions.tf" . || true
+                fi
+                if [ -f "$(Pipeline.Workspace)/shared_modules/stacks/level1/providers.tf" ]; then
+                  cp -n "$(Pipeline.Workspace)/shared_modules/stacks/level1/providers.tf" . || true
+                fi
                 terraform init \
                   -backend-config="resource_group_name=$(BACKEND_RESOURCE_GROUP)" \
                   -backend-config="storage_account_name=$(BACKEND_STORAGE_ACCOUNT)" \

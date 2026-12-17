@@ -1,25 +1,35 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Blocks,
+  CheckCircle2,
+  Cloud,
   Code2,
   Columns2,
   FolderPlus,
   GitPullRequest,
+  Info,
   Lock,
   Maximize2,
   Play,
+  Plus,
+  ShieldAlert,
   SlidersHorizontal,
-  Sparkles
+  Sparkles,
+  Trash2
 } from "lucide-react";
 import {
   deriveAllEnterpriseNames,
+  getAzureLocationCode,
   REGION_AZURE_LOCATIONS,
   resolveResourceFileBase,
+  type GenerateBatchResourceItem,
   type HierarchyLevel,
   type Level3WorkloadKind,
   type RegionalZone,
+  type ResourceDependencyBindings,
+  type ResourceGroupBinding,
   type TerraformGenerationPreview
 } from "@tfai/shared";
 import { api } from "../api/client";
@@ -47,6 +57,28 @@ export function WorkloadsPage() {
     queryKey: ["ai-assistant-config"],
     queryFn: api.getAiAssistantConfig
   });
+  const workflowQuery = useQuery({
+    queryKey: ["workflow-state"],
+    queryFn: api.getWorkflowState
+  });
+  const discoveredQuery = useQuery({
+    queryKey: ["discovered-resources"],
+    queryFn: api.getDiscoveredResources
+  });
+  const confirmDialogRef = useRef<HTMLDialogElement>(null);
+  const [showValidationErrors, setShowValidationErrors] = useState(false);
+
+  const [rgMode, setRgMode] = useState<"create_new" | "use_existing">("create_new");
+  const [customRgName, setCustomRgName] = useState("");
+  const [dependencies, setDependencies] = useState<ResourceDependencyBindings>({});
+  const [queuedResources, setQueuedResources] = useState<
+    Array<{
+      id: string;
+      catalogKey: string;
+      resourceName: string;
+      properties: Record<string, unknown>;
+    }>
+  >([]);
 
   const [catalogKey, setCatalogKey] = useState(initialResource);
   useEffect(() => {
@@ -61,7 +93,7 @@ export function WorkloadsPage() {
 
   const [level, setLevel] = useState<Exclude<HierarchyLevel, "shared">>("level3");
   const [workloadKind, setWorkloadKind] = useState<Level3WorkloadKind>("ai-agent");
-  const [application, setApplication] = useState("terasmus");
+  const [application, setApplication] = useState("bashith");
   const [region, setRegion] = useState<RegionalZone>("asia");
   const [azureLocation, setAzureLocation] = useState("southeastasia");
   const [environment, setEnvironment] = useState("dev");
@@ -138,6 +170,7 @@ export function WorkloadsPage() {
     liveDerived = deriveAllEnterpriseNames({
       level,
       region,
+      azureLocation,
       workloadKind: level === "level3" ? workloadKind : undefined,
       application: level === "level3" ? application : undefined,
       environment
@@ -146,16 +179,26 @@ export function WorkloadsPage() {
     liveDerived = null;
   }
 
+  const locCode = getAzureLocationCode(azureLocation) || region;
+  const appSlug = application.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-") || "app";
+  const defaultNewRgName = `rg-${appSlug}-${locCode}-${environment.toLowerCase()}`;
+  const effectiveRgBinding: ResourceGroupBinding = {
+    mode: rgMode,
+    name: customRgName.trim() || defaultNewRgName
+  };
+
   const availableRepos = reposQuery.data?.repositories ?? [];
   const derivedRepoExists = Boolean(
     liveDerived && availableRepos.some((r) => r.name === liveDerived.repositoryName)
   );
+  const effectiveRepoName = repositoryName || liveDerived?.repositoryName || "";
 
+  // Clear stale manual repo override whenever derived repo changes cleanly
   useEffect(() => {
-    if (derivedRepoExists && liveDerived && !repositoryName) {
+    if (liveDerived?.repositoryName) {
       setRepositoryName(liveDerived.repositoryName);
     }
-  }, [derivedRepoExists, liveDerived, repositoryName]);
+  }, [liveDerived?.repositoryName]);
 
   const createTargetRepoMutation = useMutation({
     mutationFn: () =>
@@ -188,9 +231,38 @@ export function WorkloadsPage() {
       if (viewMode === "configure") {
         setViewMode("split");
       }
+      void qc.invalidateQueries({ queryKey: ["discovered-resources"] });
     },
     onError: (e: Error) => setStatusBanner({ kind: "err", text: e.message })
   });
+
+  const previewBatchMutation = useMutation({
+    mutationFn: api.previewBatchTerraform,
+    onSuccess: (res) => {
+      setPreview(res);
+      setStatusBanner(null);
+      if (viewMode === "configure") {
+        setViewMode("split");
+      }
+      void qc.invalidateQueries({ queryKey: ["discovered-resources"] });
+    },
+    onError: (e: Error) => setStatusBanner({ kind: "err", text: e.message })
+  });
+
+  const flociDeployMutation = useMutation({
+    mutationFn: api.deployToFloci,
+    onSuccess: (res) => {
+      setStatusBanner({
+        kind: "ok",
+        text: `Deployed to Local Floci '${res.resourceGroup.name}' (${res.deployedResources.length} resource(s)). View in Floci UI (${res.flociUiUrl}).`
+      });
+      void qc.invalidateQueries({ queryKey: ["discovered-resources"] });
+      void qc.invalidateQueries({ queryKey: ["deployments"] });
+    },
+    onError: (e: Error) => setStatusBanner({ kind: "err", text: e.message })
+  });
+
+  const isPreviewLoading = previewMutation.isPending || previewBatchMutation.isPending;
 
   const commitMutation = useMutation({
     mutationFn: ({
@@ -201,14 +273,22 @@ export function WorkloadsPage() {
       payload: Parameters<typeof api.commitChangeset>[1];
     }) => api.commitChangeset(id, payload),
     onSuccess: (res) => {
+      confirmDialogRef.current?.close();
+      const prInfo = res.pullRequest as { prNumber?: number; url?: string } | null;
       setStatusBanner({
         kind: "ok",
-        text: `Committed to branch '${res.branch}' (${res.commitSha.slice(0, 7)})`
+        text: prInfo?.prNumber
+          ? `Successfully pushed branch '${res.branch}' (${res.commitSha.slice(0, 7)}) and created Pull Request #${prInfo.prNumber}.`
+          : `Successfully committed to branch '${res.branch}' (${res.commitSha.slice(0, 7)}).`
       });
       void qc.invalidateQueries({ queryKey: ["pull-requests"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["workflow-state"] });
     },
-    onError: (e: Error) => setStatusBanner({ kind: "err", text: e.message })
+    onError: (e: Error) => {
+      confirmDialogRef.current?.close();
+      setStatusBanner({ kind: "err", text: e.message });
+    }
   });
 
   const aiSuggestMutation = useMutation({
@@ -224,32 +304,173 @@ export function WorkloadsPage() {
     onError: (e: Error) => setStatusBanner({ kind: "err", text: e.message })
   });
 
-  function runPreview(mode: "safe_merge" | "apply_approved_updates" = "safe_merge") {
-    previewMutation.mutate({
-      catalogKey: selectedMod?.catalogKey ?? catalogKey,
-      level,
-      workloadKind,
-      application,
-      region,
-      azureLocation,
-      environment,
-      costCenter,
-      sourceMode,
-      properties,
-      gitConnectionId: gitConnectionId || undefined,
-      repositoryName: repositoryName || undefined,
-      baseBranch,
-      organization: activeConn?.organization,
-      project: activeConn?.project ?? undefined,
-      resolutionMode: mode,
-      approvedBlockKeys: mode === "apply_approved_updates" ? approvedConflicts : undefined
+  function addCurrentToBundle() {
+    if (!selectedMod) return;
+    setQueuedResources((prev) => {
+      const idx = prev.findIndex((q) => q.catalogKey === selectedMod.catalogKey);
+      const entry = {
+        id: idx >= 0 ? prev[idx].id : `${selectedMod.catalogKey}-${Date.now()}`,
+        catalogKey: selectedMod.catalogKey,
+        resourceName: selectedMod.resourceName,
+        properties: { ...properties }
+      };
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = entry;
+        return next;
+      }
+      return [...prev, entry];
+    });
+    setStatusBanner({
+      kind: "ok",
+      text: `Added '${selectedMod.resourceName}' to the PR bundle (${queuedResources.some((q) => q.catalogKey === selectedMod.catalogKey) ? queuedResources.length : queuedResources.length + 1} resource(s)).`
     });
   }
 
+  function quickAddCompanion(companionKey: string) {
+    const mod = modules.find(
+      (m) => m.catalogKey === companionKey || m.avmSource.toLowerCase().includes(companionKey)
+    );
+    if (!mod) return;
+    setQueuedResources((prev) => {
+      if (prev.some((q) => q.catalogKey === mod.catalogKey)) return prev;
+      return [
+        ...prev,
+        {
+          id: `${mod.catalogKey}-${Date.now()}`,
+          catalogKey: mod.catalogKey,
+          resourceName: mod.resourceName,
+          properties: {}
+        }
+      ];
+    });
+    setStatusBanner({
+      kind: "ok",
+      text: `Added companion resource '${mod.resourceName}' to PR bundle.`
+    });
+  }
+
+  function runPreview(mode: "safe_merge" | "apply_approved_updates" = "safe_merge") {
+    const missingRequired = (selectedMod?.inputsSchema ?? []).filter((f) => {
+      if (!f.required) return false;
+      const val = properties[f.name] !== undefined ? properties[f.name] : f.defaultValue;
+      if (["name", "location", "resource_group_name", "parent_id"].includes(f.name)) return false;
+      return val === undefined || val === null || val === "";
+    });
+    if (missingRequired.length > 0 && queuedResources.length === 0) {
+      setShowValidationErrors(true);
+      setStatusBanner({
+        kind: "err",
+        text: `Missing required AVM inputs: ${missingRequired.map((f) => f.label).join(", ")}`
+      });
+      return;
+    }
+    setShowValidationErrors(false);
+
+    const activeKey = selectedMod?.catalogKey ?? catalogKey;
+    const bundleItems: GenerateBatchResourceItem[] = [];
+    for (const q of queuedResources) {
+      bundleItems.push({
+        catalogKey: q.catalogKey,
+        properties: q.catalogKey === activeKey ? properties : q.properties,
+        sourceMode,
+        resourceGroup: effectiveRgBinding,
+        dependencies
+      });
+    }
+    if (!bundleItems.some((b) => b.catalogKey === activeKey)) {
+      bundleItems.push({
+        catalogKey: activeKey,
+        properties,
+        sourceMode,
+        resourceGroup: effectiveRgBinding,
+        dependencies
+      });
+    }
+
+    if (bundleItems.length > 1) {
+      previewBatchMutation.mutate({
+        resources: bundleItems,
+        level,
+        workloadKind,
+        application,
+        region,
+        azureLocation,
+        environment,
+        costCenter,
+        resourceGroup: effectiveRgBinding,
+        dependencies,
+        gitConnectionId: gitConnectionId || undefined,
+        repositoryName: effectiveRepoName || undefined,
+        baseBranch,
+        organization: activeConn?.organization,
+        project: activeConn?.project ?? undefined,
+        resolutionMode: mode,
+        approvedBlockKeys: mode === "apply_approved_updates" ? approvedConflicts : undefined
+      });
+    } else {
+      previewMutation.mutate({
+        catalogKey: activeKey,
+        level,
+        workloadKind,
+        application,
+        region,
+        azureLocation,
+        environment,
+        costCenter,
+        sourceMode,
+        resourceGroup: effectiveRgBinding,
+        dependencies,
+        properties,
+        gitConnectionId: gitConnectionId || undefined,
+        repositoryName: effectiveRepoName || undefined,
+        baseBranch,
+        organization: activeConn?.organization,
+        project: activeConn?.project ?? undefined,
+        resolutionMode: mode,
+        approvedBlockKeys: mode === "apply_approved_updates" ? approvedConflicts : undefined
+      });
+    }
+  }
+
+  const level2Stage = workflowQuery.data?.progress.stages.find((s) => s.key === "level2");
+  const level3Unlocked = level2Stage ? level2Stage.completed : true;
   const fileCount = preview ? Object.keys(preview.mergeResult.mergedFiles).length : 0;
 
   return (
     <div className="space-y-5">
+      {!level3Unlocked && (
+        <div
+          role="status"
+          className="surface-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+          style={{
+            borderColor: "var(--accent-warning)",
+            backgroundColor: "var(--accent-warning-soft)",
+            color: "var(--accent-warning)"
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              <strong>Sequential Governance Reminder:</strong> Complete Setup &amp; Level 0–2 first
+              so this Level 3 workload inherits verified Level 1 providers and regional Level 2 hub
+              networking.
+            </span>
+          </div>
+          <Link to="/landing-zones" className="btn-secondary !min-h-[1.75rem] !px-2.5 !py-1 !text-xs">
+            Complete Level 0–2 First →
+          </Link>
+        </div>
+      )}
+
+      <div className="surface-inset flex items-start gap-2.5 px-4 py-2.5 text-xs text-[var(--text-secondary)]">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+        <span>
+          <strong className="text-[var(--text-primary)]">Level 3 .tfvars-Only Governance:</strong>{" "}
+          Configure one or more Azure resources and bundle them into a single Pull Request—shared
+          Terraform providers and version constraints stay centralized in Level 1.
+        </span>
+      </div>
       {/* Studio Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div>
@@ -311,20 +532,35 @@ export function WorkloadsPage() {
 
           <button
             type="button"
-            disabled={previewMutation.isPending}
+            disabled={isPreviewLoading}
             onClick={() => runPreview("safe_merge")}
             className="btn-primary"
           >
             <Code2 className="h-4 w-4" />
-            {previewMutation.isPending ? "Generating HCL..." : "Generate & Preview Code"}
+            {isPreviewLoading
+              ? "Generating HCL..."
+              : queuedResources.length > 1
+                ? `Generate & Preview (${queuedResources.length} Resources)`
+                : "Generate & Preview Code"}
           </button>
         </div>
       </header>
 
       {/* Top Resource & Scope Strip */}
       <section className="surface-card p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <details className="text-xs">
+          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+            <span>
+              Filter Catalog ({filteredModules.length} of {modules.length} AVM modules shown)
+            </span>
+            {selectedMod && (
+              <span className="inline-flex items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                <Blocks className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                {selectedMod.avmSource} · v{selectedMod.pinnedVersion}
+              </span>
+            )}
+          </summary>
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
             <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-0.5 text-[11px]">
               {(["all", "resource", "pattern", "utility"] as const).map((t) => (
                 <button
@@ -356,16 +592,7 @@ export function WorkloadsPage() {
               </button>
             ))}
           </div>
-          {selectedMod && (
-            <div className="inline-flex items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)]">
-              <Blocks className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-              <span>{selectedMod.avmSource}</span>
-              <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--text-primary)]">
-                v{selectedMod.pinnedVersion}
-              </span>
-            </div>
-          )}
-        </div>
+        </details>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <div className="lg:col-span-2">
@@ -485,7 +712,7 @@ export function WorkloadsPage() {
               >
                 {REGION_AZURE_LOCATIONS[region].map((loc) => (
                   <option key={loc} value={loc}>
-                    {loc}
+                    {loc} ({getAzureLocationCode(loc).toUpperCase()})
                   </option>
                 ))}
               </select>
@@ -519,19 +746,105 @@ export function WorkloadsPage() {
           </div>
 
           {liveDerived && (
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
               <span>
-                <span className="text-[var(--text-muted)]">Repo: </span>
+                <span className="text-[var(--text-muted)]">Target Repo ({locCode.toUpperCase()}): </span>
                 <strong className="text-[var(--text-primary)]">{liveDerived.repositoryName}</strong>
               </span>
-              <span>
-                <span className="text-[var(--text-muted)]">Pipeline: </span>
-                <span className="text-[var(--accent-primary)]">{liveDerived.pipelineName}</span>
-              </span>
+              {activeConn && (
+                derivedRepoExists ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-sans text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--accent-success-soft)",
+                      color: "var(--accent-success)"
+                    }}
+                  >
+                    <CheckCircle2 className="h-3 w-3" /> In Git
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={createTargetRepoMutation.isPending}
+                    onClick={() => createTargetRepoMutation.mutate()}
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] px-2 py-0.5 font-sans text-[10px] font-semibold text-[var(--accent-primary)]"
+                    title="Repository not found in Git yet — click to create now, or it will auto-create on PR push"
+                  >
+                    <FolderPlus className="h-3 w-3" />
+                    {createTargetRepoMutation.isPending ? "Creating..." : "Create Repo (or auto-create on PR)"}
+                  </button>
+                )
+              )}
               <span>
                 <span className="text-[var(--text-muted)]">State: </span>
                 <span className="text-[var(--accent-purple)]">{liveDerived.stateKey}</span>
               </span>
+            </div>
+          )}
+        </div>
+
+        {/* Always-Visible Multi-Resource PR Queue */}
+        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-[var(--text-primary)]">
+                Multi-Resource PR Queue ({queuedResources.length} queued)
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Add multiple resources below to combine all `.tfvars` files into one Pull Request.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={addCurrentToBundle}
+                disabled={!selectedMod}
+                className="btn-secondary !min-h-[1.75rem] !px-2.5 !py-1 !text-[11px]"
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                Add {selectedMod?.resourceName ?? "Resource"} to Queue
+              </button>
+              {queuedResources.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setQueuedResources([])}
+                  className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  Clear Queue
+                </button>
+              )}
+            </div>
+          </div>
+
+          {queuedResources.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+              {queuedResources.map((q) => (
+                <span
+                  key={q.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatalogKey(q.catalogKey);
+                      setProperties(q.properties);
+                    }}
+                    className="hover:underline"
+                  >
+                    {q.resourceName}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${q.resourceName} from PR queue`}
+                    onClick={() =>
+                      setQueuedResources((prev) => prev.filter((item) => item.id !== q.id))
+                    }
+                    className="text-[var(--text-muted)] hover:text-[var(--accent-danger)]"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
             </div>
           )}
         </div>
@@ -568,157 +881,256 @@ export function WorkloadsPage() {
               viewMode === "split" ? "w-full shrink-0 xl:w-[430px] 2xl:w-[460px]" : "w-full"
             }`}
           >
-            {/* Target Git Repo + One-Click Create */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Target Git Repository &amp; Options
-                </h2>
-                {activeConn && liveDerived && !derivedRepoExists && (
-                  <button
-                    type="button"
-                    disabled={createTargetRepoMutation.isPending}
-                    onClick={() => createTargetRepoMutation.mutate()}
-                    className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--accent-primary)] transition hover:opacity-90"
-                  >
-                    <FolderPlus className="h-3 w-3" />
-                    {createTargetRepoMutation.isPending ? "Creating..." : "Create Target Repo"}
-                  </button>
-                )}
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-[11px] font-medium text-[var(--text-muted)]">
-                    Git Connection
-                  </label>
-                  <select
-                    value={gitConnectionId}
-                    onChange={(e) => {
-                      setGitConnectionId(e.target.value);
-                      setRepositoryName("");
-                    }}
-                    className="input-material mt-1 w-full"
-                  >
-                    <option value="">Local Preview Only</option>
-                    {connections.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.provider}: {c.organization}
-                      </option>
+            {/* Unified Resource Group, Dependencies & Git Settings */}
+            <div className="space-y-4">
+              <div className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-3.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                    Resource Group &amp; Dependencies
+                  </h2>
+                  <div className="flex flex-wrap gap-1">
+                    {["vnet", "avm-res-network-networksecuritygroup", "avm-res-network-networkinterface", "avm-res-network-publicipaddress"].map((depKey) => (
+                      <button
+                        key={depKey}
+                        type="button"
+                        onClick={() => quickAddCompanion(depKey)}
+                        className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+                      >
+                        + {depKey === "vnet" ? "VNet" : depKey.includes("securitygroup") ? "NSG" : depKey.includes("interface") ? "NIC" : "Public IP"}
+                      </button>
                     ))}
-                  </select>
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-medium text-[var(--text-muted)]">
-                    Repository
-                  </label>
-                  <select
-                    disabled={!activeConn}
-                    value={repositoryName}
-                    onChange={(e) => setRepositoryName(e.target.value)}
-                    className="input-material mt-1 w-full font-mono"
-                  >
-                    <option value="">New / Synthetic Preview</option>
-                    {availableRepos.map((r) => (
-                      <option key={r.id} value={r.name}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-[var(--text-muted)]">
-                    Cost Center Tag
-                  </label>
-                  <input
-                    value={costCenter}
-                    onChange={(e) => setCostCenter(e.target.value)}
-                    className="input-material mt-1 w-full font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-[var(--text-muted)]">
-                    Module Source &amp; Base Branch
-                  </label>
-                  <div className="mt-1 flex gap-1.5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)]">
+                      Resource Group Strategy
+                    </label>
                     <select
-                      aria-label="Module Source"
-                      value={sourceMode}
-                      onChange={(e) =>
-                        setSourceMode(e.target.value as "official_avm" | "enterprise_wrapper")
-                      }
-                      className="input-material min-w-0 flex-1"
+                      value={rgMode}
+                      onChange={(e) => {
+                        const mode = e.target.value as "create_new" | "use_existing";
+                        setRgMode(mode);
+                        if (mode === "use_existing" && (discoveredQuery.data?.resourceGroups.length ?? 0) > 0 && !customRgName) {
+                          setCustomRgName(discoveredQuery.data!.resourceGroups[0].name);
+                        }
+                      }}
+                      className="input-material mt-1 w-full"
                     >
-                      <option value="official_avm">Official AVM</option>
-                      <option value="enterprise_wrapper">Enterprise Wrapper</option>
+                      <option value="create_new">Create New Resource Group</option>
+                      <option value="use_existing">Map Existing / Pipeline-Created RG</option>
                     </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)]">
+                      {rgMode === "create_new" ? "New RG Name" : "Select / Enter Existing RG"}
+                    </label>
+                    {rgMode === "use_existing" && (discoveredQuery.data?.resourceGroups.length ?? 0) > 0 ? (
+                      <select
+                        value={customRgName}
+                        onChange={(e) => setCustomRgName(e.target.value)}
+                        className="input-material mt-1 w-full font-mono"
+                      >
+                        {discoveredQuery.data!.resourceGroups.map((rg) => (
+                          <option key={rg.name} value={rg.name}>
+                            {rg.name} — {rg.source}
+                          </option>
+                        ))}
+                        <option value="">Custom RG name...</option>
+                      </select>
+                    ) : (
+                      <input
+                        value={customRgName}
+                        onChange={(e) => setCustomRgName(e.target.value)}
+                        placeholder={defaultNewRgName}
+                        className="input-material mt-1 w-full font-mono"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Dependent Networking / Security Bindings */}
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)]">
+                      Dependent VNet / Subnet (Optional)
+                    </label>
                     <input
-                      aria-label="Base Branch"
-                      value={baseBranch}
-                      onChange={(e) => setBaseBranch(e.target.value)}
-                      className="input-material w-20 font-mono"
+                      list={`${baseId}-vnet-list`}
+                      value={dependencies.vnetName ?? ""}
+                      onChange={(e) =>
+                        setDependencies((prev) => ({ ...prev, vnetName: e.target.value || undefined }))
+                      }
+                      placeholder="Auto / hub spoke or select..."
+                      className="input-material mt-1 w-full font-mono text-xs"
                     />
+                    <datalist id={`${baseId}-vnet-list`}>
+                      {(discoveredQuery.data?.vnets ?? []).map((v) => (
+                        <option key={v} value={v} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)]">
+                      Dependent NSG / NIC / Public IP (Optional)
+                    </label>
+                    <input
+                      list={`${baseId}-nsg-list`}
+                      value={dependencies.nsgName ?? ""}
+                      onChange={(e) =>
+                        setDependencies((prev) => ({ ...prev, nsgName: e.target.value || undefined }))
+                      }
+                      placeholder="e.g. nsg-workload, nic-primary..."
+                      className="input-material mt-1 w-full font-mono text-xs"
+                    />
+                    <datalist id={`${baseId}-nsg-list`}>
+                      {[
+                        ...(discoveredQuery.data?.nsgs ?? []),
+                        ...(discoveredQuery.data?.nics ?? []),
+                        ...(discoveredQuery.data?.publicIps ?? [])
+                      ].map((v) => (
+                        <option key={v} value={v} />
+                      ))}
+                    </datalist>
                   </div>
                 </div>
               </div>
+
+              <details className="surface-inset p-3 text-xs">
+                <summary className="cursor-pointer font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  Advanced Options &amp; AI Assist ({activeConn ? `${activeConn.provider}: ${activeConn.organization}` : "Local Preview"} · {baseBranch})
+                </summary>
+                <div className="mt-3 space-y-3 border-t border-[var(--border-subtle)] pt-3">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--text-muted)]">
+                        Git Connection
+                      </label>
+                      <select
+                        value={gitConnectionId}
+                        onChange={(e) => {
+                          setGitConnectionId(e.target.value);
+                        }}
+                        className="input-material mt-1 w-full"
+                      >
+                        <option value="">Local Preview Only</option>
+                        {connections.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.provider}: {c.organization}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--text-muted)]">
+                        Cost Center Tag
+                      </label>
+                      <input
+                        value={costCenter}
+                        onChange={(e) => setCostCenter(e.target.value)}
+                        className="input-material mt-1 w-full font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--text-muted)]">
+                        Source &amp; Base Branch
+                      </label>
+                      <div className="mt-1 flex gap-1.5">
+                        <select
+                          aria-label="Module Source"
+                          value={sourceMode}
+                          onChange={(e) =>
+                            setSourceMode(e.target.value as "official_avm" | "enterprise_wrapper")
+                          }
+                          className="input-material min-w-0 flex-1"
+                        >
+                          <option value="official_avm">Official AVM</option>
+                          <option value="enterprise_wrapper">Wrapper</option>
+                        </select>
+                        <input
+                          aria-label="Base Branch"
+                          value={baseBranch}
+                          onChange={(e) => setBaseBranch(e.target.value)}
+                          className="input-material w-20 font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {selectedMod && (
+                    <div
+                      className="rounded-lg border border-[var(--border-subtle)] p-3 text-xs"
+                      style={{ backgroundColor: "var(--accent-purple-soft)" }}
+                    >
+                      <div className="flex items-center justify-between text-[var(--text-primary)]">
+                        <span className="flex items-center gap-1.5 font-medium">
+                          <Sparkles className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
+                          {aiConfigQuery.data?.configured
+                            ? `AI Assist (${aiConfigQuery.data.config?.model})`
+                            : "Optional AI Property Assistant"}
+                        </span>
+                        {!aiConfigQuery.data?.configured && (
+                          <Link
+                            to="/onboarding?step=ai"
+                            className="font-medium text-[var(--accent-primary)] underline"
+                          >
+                            Add AI key
+                          </Link>
+                        )}
+                      </div>
+                      {aiConfigQuery.data?.configured && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <input
+                            value={aiPrompt}
+                            onChange={(e) => setAiPrompt(e.target.value)}
+                            placeholder="Describe architecture requirements..."
+                            className="input-material min-w-0 flex-1"
+                          />
+                          <button
+                            type="button"
+                            disabled={!aiPrompt.trim() || aiSuggestMutation.isPending}
+                            onClick={() =>
+                              aiSuggestMutation.mutate({
+                                catalogKey: selectedMod.catalogKey,
+                                prompt: aiPrompt,
+                                environment,
+                                region
+                              })
+                            }
+                            className="btn-secondary shrink-0 text-xs"
+                          >
+                            Suggest
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </details>
             </div>
 
             {selectedMod && (
               <div className="space-y-4 border-t border-[var(--border-subtle)] pt-4">
-                <div
-                  className="surface-inset space-y-2 p-3 text-xs"
-                  style={{ backgroundColor: "var(--accent-purple-soft)" }}
-                >
-                  <div className="flex items-center justify-between text-[var(--text-primary)]">
-                    <span className="flex items-center gap-1.5 font-medium">
-                      <Sparkles className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
-                      {aiConfigQuery.data?.configured
-                        ? `AI Assist (${aiConfigQuery.data.config?.model})`
-                        : "Optional AI Property Assistant"}
-                    </span>
-                    {!aiConfigQuery.data?.configured && (
-                      <Link
-                        to="/onboarding?step=ai"
-                        className="font-medium text-[var(--accent-primary)] underline"
-                      >
-                        Add AI key
-                      </Link>
-                    )}
-                  </div>
-                  {aiConfigQuery.data?.configured && (
-                    <div className="flex items-center gap-2">
-                      <input
-                        value={aiPrompt}
-                        onChange={(e) => setAiPrompt(e.target.value)}
-                        placeholder="Describe architecture requirements..."
-                        className="input-material min-w-0 flex-1"
-                      />
-                      <button
-                        type="button"
-                        disabled={!aiPrompt.trim() || aiSuggestMutation.isPending}
-                        onClick={() =>
-                          aiSuggestMutation.mutate({
-                            catalogKey: selectedMod.catalogKey,
-                            prompt: aiPrompt,
-                            environment,
-                            region
-                          })
-                        }
-                        className="btn-secondary shrink-0 text-xs"
-                      >
-                        Suggest
-                      </button>
-                    </div>
-                  )}
-                </div>
-
                 <DynamicSchemaForm
                   fields={selectedMod.inputsSchema}
                   values={properties}
-                  onChange={(name, value) => setProperties((prev) => ({ ...prev, [name]: value }))}
+                  showValidationErrors={showValidationErrors}
+                  onChange={(name, value) =>
+                    setProperties((prev) => {
+                      const next = { ...prev };
+                      if (value === undefined) {
+                        delete next[name];
+                      } else {
+                        next[name] = value;
+                      }
+                      return next;
+                    })
+                  }
                 />
               </div>
             )}
@@ -742,8 +1154,29 @@ export function WorkloadsPage() {
                       </code>
                     </p>
                   </div>
-                  {gitConnectionId && repositoryName && (
+                  {gitConnectionId && (
                     <div className="flex flex-wrap items-center gap-2">
+                      {discoveredQuery.data?.flociReachable && (
+                        <button
+                          type="button"
+                          disabled={flociDeployMutation.isPending}
+                          onClick={() =>
+                            flociDeployMutation.mutate({
+                              changesetId: preview.changesetId,
+                              repositoryName: effectiveRepoName || preview.repositoryName,
+                              resourceGroupName: effectiveRgBinding.name,
+                              location: azureLocation,
+                              environment,
+                              application,
+                              catalogKey: selectedMod?.catalogKey ?? catalogKey
+                            })
+                          }
+                          className="btn-secondary"
+                        >
+                          <Cloud className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                          {flociDeployMutation.isPending ? "Deploying Floci..." : "Test on Floci"}
+                        </button>
+                      )}
                       <select
                         aria-label="Push Strategy"
                         value={strategy}
@@ -760,20 +1193,7 @@ export function WorkloadsPage() {
                           preview.mergeResult.requiresManualReview ||
                           !preview.validation.valid
                         }
-                        onClick={() =>
-                          commitMutation.mutate({
-                            id: preview.changesetId,
-                            payload: {
-                              gitConnectionId,
-                              organization: activeConn!.organization,
-                              project: activeConn!.project ?? undefined,
-                              repositoryName,
-                              baseBranch,
-                              strategy,
-                              prTitle: preview.pullRequestTitle
-                            }
-                          })
-                        }
+                        onClick={() => confirmDialogRef.current?.showModal()}
                         className="btn-primary"
                       >
                         {strategy === "pr" ? (
@@ -813,32 +1233,112 @@ export function WorkloadsPage() {
                   Ready to Synthesize AVM Terraform
                 </h2>
                 <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-[var(--text-secondary)]">
-                  Pick a resource above and click <strong>Generate &amp; Preview Code</strong>. Only{" "}
-                  <code className="font-mono">
-                    environments/{environment}/
-                    {selectedMod
-                      ? resolveResourceFileBase(selectedMod.catalogKey, selectedMod.tfFileBase)
-                      : "resource"}
-                    .tfvars
-                  </code>{" "}
-                  is added to your target repo (referencing{" "}
-                  <code className="font-mono">azure-shared-avm-enterprise-modules</code>) — zero{" "}
-                  <code className="font-mono">.tf</code> files in Level 0–3.
+                  1. Choose your application, region, and Resource Group. 2. Configure inputs (or
+                  add multiple resources to the PR Queue). 3. Click{" "}
+                  <strong>Generate &amp; Preview Code</strong> in the top-right bar to inspect{" "}
+                  <code className="font-mono">.tfvars</code> diffs before creating a Pull Request.
                 </p>
-                <button
-                  type="button"
-                  disabled={previewMutation.isPending}
-                  onClick={() => runPreview("safe_merge")}
-                  className="btn-primary mt-5"
-                >
-                  <Code2 className="h-4 w-4" />
-                  {previewMutation.isPending ? "Generating..." : "Generate & Preview Now"}
-                </button>
               </div>
             )}
           </section>
         )}
       </div>
+
+      {/* Explicit PR & Git Push Confirmation Dialog */}
+      <dialog
+        ref={confirmDialogRef}
+        id={`${baseId}-pr-confirm`}
+        aria-labelledby={`${baseId}-pr-confirm-title`}
+        className="m-auto w-full max-w-lg rounded-2xl p-6"
+      >
+        <h2
+          id={`${baseId}-pr-confirm-title`}
+          className="text-lg font-semibold text-[var(--text-primary)]"
+        >
+          Confirm Git Push &amp; Pull Request
+        </h2>
+        <p className="mt-2 text-sm text-[var(--text-secondary)]">
+          Are you sure you want to push these changes and create a Pull Request?
+        </p>
+
+        {preview && (
+          <div className="surface-inset mt-4 space-y-2 p-3.5 text-xs">
+            <div>
+              <span className="text-[var(--text-muted)]">Repository:</span>{" "}
+              <code className="font-mono font-semibold text-[var(--text-primary)]">
+                {repositoryName || preview.repositoryName}
+              </code>
+            </div>
+            <div>
+              <span className="text-[var(--text-muted)]">Strategy:</span>{" "}
+              <span className="font-medium text-[var(--text-primary)]">
+                {strategy === "pr"
+                  ? `Feature Branch (${preview.branchName}) → ${baseBranch} PR`
+                  : `Direct Commit to ${baseBranch}`}
+              </span>
+            </div>
+            {strategy === "pr" && (
+              <div>
+                <span className="text-[var(--text-muted)]">PR Title:</span>{" "}
+                <code className="font-mono text-[var(--accent-primary)]">
+                  {preview.pullRequestTitle}
+                </code>
+              </div>
+            )}
+            <div>
+              <span className="text-[var(--text-muted)]">State Key:</span>{" "}
+              <code className="font-mono text-[var(--accent-purple)]">{preview.stateKey}</code>
+            </div>
+            <div className="pt-1">
+              <div className="text-[var(--text-muted)]">Files Included:</div>
+              <ul className="mt-1 list-inside list-disc font-mono text-[11px] text-[var(--text-primary)]">
+                {Object.keys(preview.mergeResult.mergedFiles).map((filePath) => (
+                  <li key={filePath}>{filePath}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-5 flex flex-wrap justify-end gap-2.5">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => confirmDialogRef.current?.close()}
+            className="btn-secondary"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={commitMutation.isPending || !preview || !gitConnectionId}
+            onClick={() => {
+              if (!preview) return;
+              commitMutation.mutate({
+                id: preview.changesetId,
+                payload: {
+                  gitConnectionId,
+                  organization: activeConn!.organization,
+                  project: activeConn!.project ?? undefined,
+                  repositoryName: effectiveRepoName || preview.repositoryName,
+                  baseBranch,
+                  strategy,
+                  autoCreateRepo: true,
+                  prTitle: preview.pullRequestTitle
+                }
+              });
+            }}
+            className="btn-primary"
+          >
+            <GitPullRequest className="h-3.5 w-3.5" aria-hidden="true" />
+            {commitMutation.isPending
+              ? "Creating Pull Request..."
+              : strategy === "pr"
+                ? "Yes, Push & Create Pull Request"
+                : "Yes, Push Direct Commit"}
+          </button>
+        </div>
+      </dialog>
     </div>
   );
 }

@@ -119,3 +119,23 @@ export interface ToolchainStatus {
   azCli: { available: boolean; version: string | null; authenticated: boolean };
   hclEngine: { built: boolean; path: string | null };
 }
+
+export type WorkflowStageKey = "setup" | "level0" | "level1" | "level2" | "level3";
+
+export interface WorkflowStageStatus {
+  key: WorkflowStageKey;
+  title: string;
+  completed: boolean;
+  unlocked: boolean;
+  completedAt: string | null;
+  summary: string;
+}
+
+export interface WorkflowProgressState {
+  currentStage: WorkflowStageKey;
+  gitConnected: boolean;
+  subscriptionConfigured: boolean;
+  avmSynced: boolean;
+  selectedLevel2Regions: RegionalZone[];
+  stages: WorkflowStageStatus[];
+}

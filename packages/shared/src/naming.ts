@@ -4,10 +4,31 @@ import type { EnterpriseRegion, HierarchyLevel, Level3WorkloadKind, RegionalZone
 export const APPROVED_REGIONAL_ZONES = ["americas", "asia", "australia"] as const;
 
 export const REGION_AZURE_LOCATIONS: Record<RegionalZone, readonly string[]> = {
-  americas: ["eastus2", "centralus", "westus2", "canadacentral"],
+  americas: ["eastus", "eastus2", "centralus", "westus2", "canadacentral"],
   asia: ["southeastasia", "eastasia", "japaneast", "koreacentral"],
   australia: ["australiaeast", "australiasoutheast"]
 };
+
+export const AZURE_LOCATION_CODES: Record<string, string> = {
+  eastus: "eu",
+  eastus2: "eu2",
+  westus: "wu",
+  westus2: "wu2",
+  centralus: "cu",
+  canadacentral: "cc",
+  southeastasia: "sea",
+  eastasia: "ea",
+  japaneast: "jpe",
+  koreacentral: "kc",
+  australiaeast: "ae",
+  australiasoutheast: "ase"
+};
+
+export function getAzureLocationCode(azureLocation?: string): string {
+  if (!azureLocation) return "";
+  const norm = azureLocation.trim().toLowerCase();
+  return AZURE_LOCATION_CODES[norm] ?? normalizeToken(norm).slice(0, 6);
+}
 
 export const SHARED_REPOSITORIES = [
   "azure-shared-avm-enterprise-modules",
@@ -32,6 +53,7 @@ export const environmentCodeSchema = z
 export interface NamingSpecInput {
   level: HierarchyLevel;
   region: EnterpriseRegion;
+  azureLocation?: string;
   workloadKind?: Level3WorkloadKind;
   application?: string;
   environment?: string;
@@ -76,7 +98,9 @@ export function deriveRepositoryName(input: NamingSpecInput): string {
       if (!input.workloadKind) throw new Error("Level 3 workloads require workloadKind");
       if (!input.application) throw new Error("Level 3 workloads require an application name");
       const app = slugSchema.parse(normalizeToken(input.application));
-      return `azure-level3-${input.workloadKind}-${app}-${region}`;
+      const locCode = getAzureLocationCode(input.azureLocation);
+      const regionSuffix = locCode || region;
+      return `azure-level3-${input.workloadKind}-${app}-${regionSuffix}`;
     }
     case "shared":
       throw new Error("Shared repositories use fixed names: azure-shared-avm-enterprise-modules or azure-shared-pipeline-templates");
@@ -208,8 +232,11 @@ export function formatFeatureBranchName(params: {
 }): string {
   const app = slugSchema.parse(normalizeToken(params.application));
   const env = environmentCodeSchema.parse(params.environment);
-  const res = slugSchema.parse(normalizeToken(params.resourceSlug));
-  return `feature/${app}-${params.region}-${env}-${res}`;
+  const resNorm = normalizeToken(params.resourceSlug).slice(0, 48).replace(/-+$/, "");
+  if (resNorm.length < 2) {
+    throw new Error("Resource slug must have at least 2 alphanumeric characters");
+  }
+  return `feature/${app}-${params.region}-${env}-${resNorm}`;
 }
 
 export function formatEnterprisePullRequestTitle(params: {
@@ -253,9 +280,10 @@ export function validateEnterpriseRepoName(repoName: string): boolean {
   if (repoName === "azure-level0-bootstrap" || repoName === "azure-level1-governance") return true;
   if (/^azure-level2-(americas|asia|australia)$/.test(repoName)) return true;
   if (/^azure-platform-ai-gateway-(americas|asia|australia)$/.test(repoName)) return true;
-  return /^azure-level3-(app|ai-agent|ai-ml|ai-rag)-[a-z0-9][a-z0-9-]*[a-z0-9]-(americas|asia|australia)$/.test(
-    repoName
-  );
+  const locCodes = Object.values(AZURE_LOCATION_CODES).join("|");
+  return new RegExp(
+    `^azure-level3-(app|ai-agent|ai-ml|ai-rag)-[a-z0-9][a-z0-9-]*[a-z0-9]-(americas|asia|australia|${locCodes})$`
+  ).test(repoName);
 }
 
 /**

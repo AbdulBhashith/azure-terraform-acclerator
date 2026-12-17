@@ -4,6 +4,7 @@ import { Layout } from "./components/Layout";
 import { AiLandingZonePage } from "./pages/AiLandingZonePage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DeploymentsPage } from "./pages/DeploymentsPage";
+import { DocumentationPage } from "./pages/DocumentationPage";
 import { GitOperationsPage } from "./pages/GitOperationsPage";
 import { LandingZonesPage } from "./pages/LandingZonesPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
@@ -20,6 +21,7 @@ export function App() {
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<DashboardPage />} />
+            <Route path="docs" element={<DocumentationPage />} />
             <Route path="onboarding" element={<OnboardingPage />} />
             <Route path="landing-zones" element={<LandingZonesPage />} />
             <Route path="catalog" element={<ResourceCatalogPage />} />

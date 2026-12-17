@@ -26,6 +26,7 @@ import { registerNamingRoutes } from "./routes/naming.js";
 import { registerPipelineRoutes } from "./routes/pipelines.js";
 import { registerSystemRoutes } from "./routes/system.js";
 import { registerTerraformRoutes } from "./routes/terraform.js";
+import { registerWorkflowRoutes } from "./routes/workflow.js";
 
 export interface BuiltApp {
   app: FastifyInstance;
@@ -85,6 +86,7 @@ export async function buildApp(config: AppConfig): Promise<BuiltApp> {
   registerAiLandingZoneRoutes(app, dbCtx.db, config);
   registerBootstrapRoutes(app, dbCtx.db, config);
   registerAiAssistantRoutes(app, dbCtx.db, config);
+  registerWorkflowRoutes(app, dbCtx.db, config);
 
   return { app, dbCtx };
 }

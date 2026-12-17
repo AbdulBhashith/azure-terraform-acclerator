@@ -86,9 +86,8 @@ export function OnboardingPage() {
 
   const [selectedConnId, setSelectedConnId] = useState("");
   const [selectedBlueprints, setSelectedBlueprints] = useState<string[]>([
-    ...CORE_KEYS,
-    ...HUB_KEYS,
-    ...GATEWAY_KEYS
+    "shared-avm",
+    "shared-pipelines"
   ]);
   const [createPullRequests, setCreatePullRequests] = useState(false);
   const [consentMirrorAllAvm, setConsentMirrorAllAvm] = useState(true);
@@ -146,6 +145,7 @@ export function OnboardingPage() {
       });
       void qc.invalidateQueries({ queryKey: ["git-connections"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["workflow-state"] });
     },
     onError: (e: Error) => {
       setToken("");
@@ -184,6 +184,22 @@ export function OnboardingPage() {
             : `Set up ${res.succeededCount} repositories (${res.failedCount} failed — see per-repository details below).`
       });
       void qc.invalidateQueries({ queryKey: ["landing-zone-hierarchy"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["workflow-state"] });
+    },
+    onError: (e: Error) => setBanner({ kind: "err", text: e.message })
+  });
+
+  const setupAvmMutation = useMutation({
+    mutationFn: api.completeWorkflowAvmSetup,
+    onSuccess: (res) => {
+      setBanner({
+        kind: "ok",
+        text: `Mirrored ${res.syncResult.syncedCount} official AVM modules (${res.syncResult.resourcesCount} resources, ${res.syncResult.patternsCount} patterns, ${res.syncResult.utilitiesCount} utilities) & initialized shared repos. Level 0 Governance is now unlocked!`
+      });
+      void qc.invalidateQueries({ queryKey: ["workflow-state"] });
+      void qc.invalidateQueries({ queryKey: ["landing-zone-hierarchy"] });
+      void qc.invalidateQueries({ queryKey: ["catalog-modules"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (e: Error) => setBanner({ kind: "err", text: e.message })
@@ -800,57 +816,6 @@ export function OnboardingPage() {
               </div>
             ) : (
               <>
-                {/* Presets & Strategy Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-medium text-[var(--text-muted)]">Presets:</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedBlueprints([...CORE_KEYS])}
-                      className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
-                    >
-                      Core Foundation (4)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedBlueprints([...CORE_KEYS, ...HUB_KEYS])}
-                      className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
-                    >
-                      Core + Regional Hubs (7)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedBlueprints([...CORE_KEYS, ...HUB_KEYS, ...GATEWAY_KEYS])
-                      }
-                      className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
-                    >
-                      Full Enterprise Fleet (10)
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-4 text-xs">
-                    <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
-                      <input
-                        type="radio"
-                        name="init-mode"
-                        checked={!createPullRequests}
-                        onChange={() => setCreatePullRequests(false)}
-                      />
-                      <span>Commit directly to main</span>
-                    </label>
-                    <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
-                      <input
-                        type="radio"
-                        name="init-mode"
-                        checked={createPullRequests}
-                        onChange={() => setCreatePullRequests(true)}
-                      />
-                      <span>Open PR per repo</span>
-                    </label>
-                  </div>
-                </div>
-
                 {/* Explicit AVM Full-Mirror User Consent */}
                 <label className="surface-inset flex cursor-pointer items-start gap-3 p-3.5 text-xs">
                   <input
@@ -861,112 +826,36 @@ export function OnboardingPage() {
                   />
                   <div>
                     <div className="font-semibold text-[var(--text-primary)]">
-                      Accept mirroring all official Microsoft AVM modules (Resources, Patterns &amp;
-                      Utilities)
+                      Mirror all official Microsoft AVM modules (Resources, Patterns &amp; Utilities)
                     </div>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                      Populates{" "}
-                      <code className="font-mono">azure-shared-avm-enterprise-modules</code> under{" "}
-                      <code className="font-mono">resources/</code>,{" "}
-                      <code className="font-mono">patterns/</code>,{" "}
-                      <code className="font-mono">utilities/</code>, and{" "}
-                      <code className="font-mono">stacks/</code>. Levels 0, 1, 2, AI Gateway, and
-                      Level 3 repos stay configuration-only (
-                      <code className="font-mono">.tfvars</code> + Level 1 YAML governance policies
-                      &amp; RBAC + per-repo pipeline).
+                      Initializes <code className="font-mono">azure-shared-avm-enterprise-modules</code>{" "}
+                      and <code className="font-mono">azure-shared-pipeline-templates</code> so Level
+                      0–3 repositories stay configuration-only (<code className="font-mono">.tfvars</code>).
                     </p>
                   </div>
                 </label>
 
-                {/* Blueprint Checklist Grid */}
-                <div className="grid gap-2.5 md:grid-cols-2">
-                  {blueprints.map((bp) => {
-                    const checked = selectedBlueprints.includes(bp.key);
-                    return (
-                      <label
-                        key={bp.key}
-                        className="surface-inset flex cursor-pointer items-start justify-between gap-3 p-3 text-xs transition"
-                        style={
-                          checked
-                            ? {
-                                borderColor: "var(--accent-primary)",
-                                backgroundColor: "var(--bg-surface)"
-                              }
-                            : { opacity: 0.72 }
-                        }
-                      >
-                        <div className="flex min-w-0 items-start gap-2.5">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleBlueprint(bp.key)}
-                            className="mt-0.5"
-                          />
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
-                                {bp.repoName}
-                              </span>
-                              <span className="rounded bg-[var(--bg-surface-subtle)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-                                {bp.hierarchyLevel}
-                              </span>
-                            </div>
-                            <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
-                              {bp.purpose}
-                            </p>
-                          </div>
-                        </div>
-
-                        {bp.initialized ? (
-                          <span
-                            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                            style={{
-                              backgroundColor: "var(--accent-success-soft)",
-                              color: "var(--accent-success)"
-                            }}
-                          >
-                            <CheckCircle2 className="h-3 w-3" /> Ready
-                          </span>
-                        ) : (
-                          <span className="shrink-0 rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
-                            New
-                          </span>
-                        )}
-                      </label>
-                    );
-                  })}
-                </div>
-
-                {/* Primary 1-Click Batch Execute */}
+                {/* Primary Setup Action + Sequential Next Step */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
-                      disabled={
-                        selectedBlueprints.length === 0 || batchProvisionMutation.isPending
-                      }
+                      disabled={setupAvmMutation.isPending}
                       onClick={() =>
-                        batchProvisionMutation.mutate({
+                        setupAvmMutation.mutate({
                           gitConnectionId: activeGitConn.id,
-                          blueprintKeys: selectedBlueprints,
                           organization: activeGitConn.organization,
                           project: activeGitConn.project ?? undefined,
-                          createPullRequest: createPullRequests,
-                          consentMirrorAllAvm
+                          provisionSharedRepos: true
                         })
                       }
                       className="btn-primary"
                     >
                       <FolderPlus className="h-4 w-4" />
-                      {batchProvisionMutation.isPending
-                        ? `Creating & Pushing ${selectedBlueprints.length} Repositories...`
-                        : `Create & Set Up ${selectedBlueprints.length} Repositories in ${
-                            activeGitConn.provider === "github"
-                              ? "GitHub"
-                              : activeGitConn.provider === "gitea"
-                                ? "Gitea"
-                                : "Azure DevOps"
-                          }`}
+                      {setupAvmMutation.isPending
+                        ? "Cloning & Initializing AVM Repositories..."
+                        : "Initialize AVM & Pipeline Repositories"}
                     </button>
 
                     <button
@@ -974,19 +863,155 @@ export function OnboardingPage() {
                       onClick={() => setStep("azure")}
                       className="btn-secondary"
                     >
-                      Optional: Azure / AI Key <ArrowRight className="h-3.5 w-3.5" />
+                      Azure Subscription (Optional)
                     </button>
                   </div>
 
                   <button
                     type="button"
-                    onClick={() => navigate("/workloads")}
-                    className="btn-secondary"
+                    onClick={() => navigate("/landing-zones?stage=level0")}
+                    className="btn-primary"
                   >
-                    <FolderGit2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                    Jump to Terraform Studio
+                    <Layers className="h-3.5 w-3.5" />
+                    Next: Level 0 Governance →
                   </button>
                 </div>
+
+                {/* Advanced Manual Multi-Repo Provisioning */}
+                <details className="surface-inset p-3.5 text-xs">
+                  <summary className="cursor-pointer font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                    Advanced: Manually select &amp; batch-provision individual Level 0–2 repositories
+                  </summary>
+                  <div className="mt-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-[var(--text-muted)]">Presets:</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBlueprints([...CORE_KEYS])}
+                          className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
+                        >
+                          Core Foundation (4)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBlueprints([...CORE_KEYS, ...HUB_KEYS])}
+                          className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
+                        >
+                          Core + Regional Hubs (7)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedBlueprints([...CORE_KEYS, ...HUB_KEYS, ...GATEWAY_KEYS])
+                          }
+                          className="btn-secondary !min-h-[1.85rem] !px-2.5 !py-1 !text-xs"
+                        >
+                          Full Enterprise Fleet (10)
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-4 text-xs">
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
+                          <input
+                            type="radio"
+                            name="init-mode"
+                            checked={!createPullRequests}
+                            onChange={() => setCreatePullRequests(false)}
+                          />
+                          <span>Commit directly to main</span>
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
+                          <input
+                            type="radio"
+                            name="init-mode"
+                            checked={createPullRequests}
+                            onChange={() => setCreatePullRequests(true)}
+                          />
+                          <span>Open PR per repo</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-2.5 md:grid-cols-2">
+                      {blueprints.map((bp) => {
+                        const checked = selectedBlueprints.includes(bp.key);
+                        return (
+                          <label
+                            key={bp.key}
+                            className="surface-card flex cursor-pointer items-start justify-between gap-3 p-3 text-xs transition"
+                            style={
+                              checked
+                                ? { borderColor: "var(--accent-primary)" }
+                                : { opacity: 0.72 }
+                            }
+                          >
+                            <div className="flex min-w-0 items-start gap-2.5">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleBlueprint(bp.key)}
+                                className="mt-0.5"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+                                    {bp.repoName}
+                                  </span>
+                                  <span className="rounded bg-[var(--bg-surface-subtle)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                                    {bp.hierarchyLevel}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
+                                  {bp.purpose}
+                                </p>
+                              </div>
+                            </div>
+                            {bp.initialized ? (
+                              <span
+                                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: "var(--accent-success-soft)",
+                                  color: "var(--accent-success)"
+                                }}
+                              >
+                                <CheckCircle2 className="h-3 w-3" /> Ready
+                              </span>
+                            ) : (
+                              <span className="shrink-0 rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
+                                New
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={
+                          selectedBlueprints.length === 0 || batchProvisionMutation.isPending
+                        }
+                        onClick={() =>
+                          batchProvisionMutation.mutate({
+                            gitConnectionId: activeGitConn.id,
+                            blueprintKeys: selectedBlueprints,
+                            organization: activeGitConn.organization,
+                            project: activeGitConn.project ?? undefined,
+                            createPullRequest: createPullRequests,
+                            consentMirrorAllAvm
+                          })
+                        }
+                        className="btn-secondary"
+                      >
+                        {batchProvisionMutation.isPending
+                          ? `Provisioning ${selectedBlueprints.length}...`
+                          : `Provision ${selectedBlueprints.length} Selected`}
+                      </button>
+                    </div>
+                  </div>
+                </details>
 
                 {/* Live Batch Execution Report */}
                 {batchResults && (
@@ -1069,9 +1094,18 @@ export function OnboardingPage() {
                 Optional — configure now or later
               </span>
             </div>
-            <button type="button" onClick={() => setStep("ai")} className="btn-secondary">
-              Skip for now <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => navigate("/landing-zones?stage=level0")}
+                className="btn-secondary"
+              >
+                Skip Subscription &amp; Start Level 0 <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+              <button type="button" onClick={() => setStep("ai")} className="btn-secondary">
+                Optional AI Key
+              </button>
+            </div>
           </div>
 
           <div className="surface-inset flex items-center gap-2 px-4 py-2.5 text-xs">

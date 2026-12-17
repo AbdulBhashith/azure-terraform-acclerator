@@ -27,6 +27,47 @@ export async function validateTerraformWorkspace(params: {
   for (const [k, v] of Object.entries(params.referencedModuleFiles ?? {})) {
     combinedHclInspect[`_shared_module/${k}`] = v;
   }
+
+  // Inherit centralized Level 1 Governance versions.tf & providers.tf if resource stack omits duplicates
+  const sharedJoined = Object.values(params.referencedModuleFiles ?? {}).join("\n");
+  if (
+    Object.keys(params.referencedModuleFiles ?? {}).length > 0 &&
+    !sharedJoined.includes('backend "azurerm"')
+  ) {
+    combinedHclInspect["_shared_module/_level1_versions.tf"] = `terraform {
+  required_version = ">= 1.13.0, < 2.0.0"
+
+  backend "azurerm" {
+    use_azuread_auth = true
+  }
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "= 4.81.0"
+    }
+    azapi = {
+      source  = "Azure/azapi"
+      version = "= 2.13.0"
+    }
+  }
+}
+`;
+    combinedHclInspect["_shared_module/_level1_providers.tf"] = `provider "azurerm" {
+  features {
+    key_vault {
+      purge_soft_delete_on_destroy    = false
+      recover_soft_deleted_key_vaults = true
+    }
+  }
+}
+
+provider "azapi" {}
+
+data "azurerm_client_config" "current" {}
+`;
+  }
+
   const inspection = await inspectHclFiles(combinedHclInspect, params.hclEngineBin);
   const hclSyntaxValid = inspection.parseErrors.length === 0;
 
@@ -67,7 +108,11 @@ export async function validateTerraformWorkspace(params: {
     },
     {
       rule: "pinned-module-versions",
-      passed: !/version\s*=\s*"\s*(latest|\*)\s*"/.test(tfContent),
+      passed:
+        inspection.modules.length === 0 ||
+        inspection.modules.every(
+          (m) => Boolean(m.version) && m.version !== "latest" && m.version !== "*"
+        ),
       message: "All AVM modules use explicit pinned versions"
     },
     {

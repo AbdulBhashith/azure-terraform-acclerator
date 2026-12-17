@@ -189,3 +189,16 @@ export const aiProviderConfigs = sqliteTable("ai_provider_configs", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull()
 });
+
+export const workflowState = sqliteTable("workflow_state", {
+  id: text("id").primaryKey(),
+  gitConnected: integer("git_connected", { mode: "boolean" }).notNull().default(false),
+  subscriptionConfigured: integer("subscription_configured", { mode: "boolean" }).notNull().default(false),
+  avmSynced: integer("avm_synced", { mode: "boolean" }).notNull().default(false),
+  level0CompletedAt: text("level0_completed_at"),
+  level1CompletedAt: text("level1_completed_at"),
+  level2CompletedAt: text("level2_completed_at"),
+  level3CompletedAt: text("level3_completed_at"),
+  selectedLevel2RegionsJson: text("selected_level2_regions_json").notNull().default('["asia"]'),
+  updatedAt: text("updated_at").notNull()
+});

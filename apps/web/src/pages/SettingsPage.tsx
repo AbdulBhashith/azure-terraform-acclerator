@@ -28,7 +28,7 @@ export function SettingsPage() {
 
   const [level, setLevel] = useState<Exclude<HierarchyLevel, "shared">>("level3");
   const [workloadKind, setWorkloadKind] = useState<Level3WorkloadKind>("ai-agent");
-  const [appName, setAppName] = useState("terasmus");
+  const [appName, setAppName] = useState("bashith");
   const [region, setRegion] = useState<RegionalZone>("asia");
   const [envCode, setEnvCode] = useState("dev");
 

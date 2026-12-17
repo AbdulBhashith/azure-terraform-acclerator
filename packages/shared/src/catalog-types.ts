@@ -1,9 +1,16 @@
-export type CatalogInputFieldType = "string" | "number" | "boolean" | "select" | "string_array";
+export type CatalogInputFieldType =
+  | "string"
+  | "number"
+  | "boolean"
+  | "select"
+  | "string_array"
+  | "json";
 
 export interface CatalogInputField {
   name: string;
   label: string;
   type: CatalogInputFieldType;
+  terraformType?: string;
   required: boolean;
   defaultValue?: unknown;
   options?: string[];

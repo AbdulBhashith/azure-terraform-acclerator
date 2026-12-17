@@ -54,7 +54,7 @@ describe("Phase 4 Terraform Generation, Incremental .tfvars AST Merge & Validati
     expect(devRes.statusCode).toBe(200);
     const devJson = devRes.json();
 
-    expect(devJson.repositoryName).toBe("azure-level3-ai-agent-terasmus-asia");
+    expect(devJson.repositoryName).toBe("azure-level3-ai-agent-terasmus-sea");
     expect(devJson.stateKey).toBe("level3/ai-agent/terasmus/asia/dev/infrastructure.tfstate");
     expect(devJson.validation.hclSyntaxValid).toBe(true);
     expect(devJson.validation.terraformFmtOk).toBe(true);

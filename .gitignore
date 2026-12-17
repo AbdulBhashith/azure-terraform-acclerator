@@ -17,3 +17,4 @@ engines/hcl-engine/bin/
 *.exe
 .DS_Store
 Thumbs.db
+*.tsbuildinfo

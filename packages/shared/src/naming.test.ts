@@ -89,6 +89,35 @@ describe("Enterprise naming & state key derivation", () => {
     ).toBe("feature/terasmus-asia-dev-aks");
 
     expect(
+      formatFeatureBranchName({
+        application: "Terasmus",
+        region: "asia",
+        environment: "dev",
+        resourceSlug: "avm-res-compute-virtualmachinescaleset"
+      })
+    ).toBe("feature/terasmus-asia-dev-avm-res-compute-virtualmachinescaleset");
+
+    expect(
+      deriveRepositoryName({
+        level: "level3",
+        workloadKind: "app",
+        application: "Terasmus",
+        region: "americas",
+        azureLocation: "eastus"
+      })
+    ).toBe("azure-level3-app-terasmus-eu");
+
+    expect(
+      deriveRepositoryName({
+        level: "level3",
+        workloadKind: "app",
+        application: "Terasmus",
+        region: "americas",
+        azureLocation: "eastus2"
+      })
+    ).toBe("azure-level3-app-terasmus-eu2");
+
+    expect(
       formatEnterprisePullRequestTitle({
         level: "level3",
         workloadKind: "ai-agent",

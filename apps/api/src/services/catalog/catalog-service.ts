@@ -4,7 +4,7 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import yaml from "js-yaml";
 import { z } from "zod";
-import type { AvmModuleCatalogEntry } from "@tfai/shared";
+import type { AvmModuleCatalogEntry, CatalogInputField } from "@tfai/shared";
 import type { AppDb } from "../../db/database.js";
 import { avmModules } from "../../db/schema.js";
 
@@ -35,7 +35,8 @@ export const catalogModuleInputSchema = z.object({
     z.object({
       name: z.string(),
       label: z.string(),
-      type: z.enum(["string", "number", "boolean", "select", "string_array"]),
+      type: z.enum(["string", "number", "boolean", "select", "string_array", "json"]),
+      terraformType: z.string().optional(),
       required: z.boolean(),
       defaultValue: z.unknown().optional(),
       options: z.array(z.string()).optional(),
@@ -49,6 +50,57 @@ export const catalogModuleInputSchema = z.object({
   dependencies: z.array(z.string()).default([]),
   exampleHcl: z.string().default("")
 });
+
+let cachedOfficialInputs: Record<
+  string,
+  { avmSource: string; version: string; inputs: CatalogInputField[] }
+> | null = null;
+
+export function loadOfficialAvmInputsCache(): Record<
+  string,
+  { avmSource: string; version: string; inputs: CatalogInputField[] }
+> {
+  if (cachedOfficialInputs) return cachedOfficialInputs;
+  const root = resolveRepoRoot();
+  const inputsPath = path.join(root, "catalog", "avm-modules", "official-avm-inputs.json");
+  if (!fs.existsSync(inputsPath)) {
+    cachedOfficialInputs = {};
+    return cachedOfficialInputs;
+  }
+  const parsed = JSON.parse(fs.readFileSync(inputsPath, "utf8")) as {
+    modules?: Record<string, { avmSource: string; version: string; inputs: CatalogInputField[] }>;
+  };
+  cachedOfficialInputs = parsed.modules ?? {};
+  return cachedOfficialInputs;
+}
+
+export function mergeWithOfficialInputs(
+  curatedFields: CatalogInputField[],
+  avmSource: string
+): CatalogInputField[] {
+  const officialEntry = loadOfficialAvmInputsCache()[avmSource.toLowerCase()];
+  if (!officialEntry || !Array.isArray(officialEntry.inputs) || officialEntry.inputs.length === 0) {
+    return curatedFields;
+  }
+  const officialByName = new Map(
+    officialEntry.inputs.map((f) => [f.name.toLowerCase(), f])
+  );
+  const merged: CatalogInputField[] = curatedFields.map((cf) => {
+    const off = officialByName.get(cf.name.toLowerCase());
+    return {
+      ...cf,
+      terraformType: cf.terraformType ?? off?.terraformType
+    };
+  });
+  const seen = new Set(merged.map((f) => f.name.toLowerCase()));
+  for (const off of officialEntry.inputs) {
+    const key = off.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(off);
+  }
+  return merged;
+}
 
 export function resolveRepoRoot(): string {
   const candidates = [
@@ -104,7 +156,7 @@ export async function syncCatalogFromDisk(db: AppDb): Promise<number> {
         tfFileBase: parsed.tfFileBase,
         description: parsed.description,
         exampleHcl: parsed.exampleHcl,
-        fields: parsed.inputsSchema
+        fields: mergeWithOfficialInputs(parsed.inputsSchema, parsed.avmSource)
       }),
       enterpriseDefaultsJson: JSON.stringify(parsed.enterpriseDefaults),
       securityControlsJson: JSON.stringify(parsed.securityControls),
@@ -125,6 +177,26 @@ export async function syncCatalogFromDisk(db: AppDb): Promise<number> {
     }
     synced++;
   }
+
+  // Enrich any existing synced snapshot rows in SQLite that only hold baseline placeholder fields
+  const allRows = await db.select().from(avmModules);
+  for (const r of allRows) {
+    try {
+      const meta = JSON.parse(r.inputsSchemaJson) as { fields?: CatalogInputField[] };
+      if ((meta.fields?.length ?? 0) <= 3) {
+        const enriched = mergeWithOfficialInputs(meta.fields ?? [], r.avmSource);
+        if (enriched.length > (meta.fields?.length ?? 0)) {
+          await db
+            .update(avmModules)
+            .set({ inputsSchemaJson: JSON.stringify({ ...meta, fields: enriched }), updatedAt: now })
+            .where(eq(avmModules.id, r.id));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   return synced;
 }
 

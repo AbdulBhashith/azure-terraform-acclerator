@@ -54,6 +54,12 @@ const REGIONAL_HUB_CIDRS: Record<RegionalZone, string> = {
   australia: "10.30.0.0/16"
 };
 
+const REGIONAL_SPOKE_CIDRS: Record<RegionalZone, string> = {
+  americas: "10.11.0.0/16",
+  asia: "10.21.0.0/16",
+  australia: "10.31.0.0/16"
+};
+
 export function getEnterpriseHierarchyBlueprints(): HierarchyBlueprintItem[] {
   const items: HierarchyBlueprintItem[] = [
     {
@@ -196,7 +202,6 @@ resource "azurerm_role_assignment" "yaml_driven" {
 }
 `;
     const body = [
-      raw["versions.tf"] ?? "",
       raw["variables.tf"] ?? "",
       yamldecodeRbac,
       raw["main.tf"] ?? "",
@@ -204,7 +209,44 @@ resource "azurerm_role_assignment" "yaml_driven" {
     ]
       .filter(Boolean)
       .join("\n");
+    const centralVersionsTf = raw["versions.tf"]
+      ? `# Centralized Terraform Version & Backend Constraints (Maintained in Level 1 Governance)\n${raw["versions.tf"]}`
+      : `terraform {
+  required_version = ">= 1.13.0, < 2.0.0"
+
+  backend "azurerm" {
+    use_azuread_auth = true
+  }
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "= 4.81.0"
+    }
+    azapi = {
+      source  = "Azure/azapi"
+      version = "= 2.13.0"
+    }
+  }
+}
+`;
+    const centralProvidersTf = `# Centralized Terraform Provider Configurations (Inherited by Level 2 & Level 3 Stacks)
+provider "azurerm" {
+  features {
+    key_vault {
+      purge_soft_delete_on_destroy    = false
+      recover_soft_deleted_key_vaults = true
+    }
+  }
+}
+
+provider "azapi" {}
+
+data "azurerm_client_config" "current" {}
+`;
     return {
+      "versions.tf": centralVersionsTf,
+      "providers.tf": centralProvidersTf,
       "level1_governance.tf":
         `# Enterprise Level 1 Governance Stack driven by YAML policies & RBAC definitions\n\n${body}`
     };
@@ -483,6 +525,19 @@ definitions:
     require_purge_protection: true
     require_private_network: true
 `,
+      "governance/terraform_governance.yaml": `terraform_governance:
+  required_version: ">= 1.13.0, < 2.0.0"
+  backend:
+    type: azurerm
+    use_azuread_auth: true
+  providers:
+    azurerm: "= 4.81.0"
+    azapi: "= 2.13.0"
+  centralized_files:
+    - stacks/level1/versions.tf
+    - stacks/level1/providers.tf
+  level3_inheritance_rule: "Level 3 repositories store .tfvars only and inherit providers/versions centrally from Level 1."
+`,
       "rbac/role_assignments.yaml": `role_assignments:
   - name: platform-admins-mg-root
     scope_management_group: root
@@ -514,10 +569,14 @@ definitions:
     });
     return {
       "environments/prd/regional_hub_network.tfvars": [
-        `# Level 2 Regional Hub Networking (.tfvars-only; references azure-shared-avm-enterprise-modules//stacks/level2/level2_regional.tf)`,
-        `region            = ${JSON.stringify(region)}`,
-        `location          = ${JSON.stringify(loc)}`,
-        `hub_address_space = [${JSON.stringify(REGIONAL_HUB_CIDRS[region])}]`
+        `# Level 2 Regional Hub & Spoke Networking (.tfvars-only; references azure-shared-avm-enterprise-modules//stacks/level2/level2_regional.tf)`,
+        `region                   = ${JSON.stringify(region)}`,
+        `location                 = ${JSON.stringify(loc)}`,
+        `hub_address_space        = [${JSON.stringify(REGIONAL_HUB_CIDRS[region])}]`,
+        `spoke_address_space      = [${JSON.stringify(REGIONAL_SPOKE_CIDRS[region])}]`,
+        `allow_forwarded_traffic  = true`,
+        `allow_gateway_transit    = true`,
+        `enable_hub_spoke_pattern = true`
       ].join("\n") + "\n",
       "pipelines/azure-pipelines.yml": pipeline.yamlContent,
       "README.md":

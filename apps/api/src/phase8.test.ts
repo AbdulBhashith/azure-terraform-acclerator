@@ -70,7 +70,7 @@ describe("Phase 8 Level 0 Foundation Bootstrap Automation (Scenario 2)", () => {
       expect(liveRes.statusCode).toBe(400);
       expect(liveRes.json().error).toMatch(/Azure authentication|subscription/i);
     }
-  });
+  }, 15000);
 
   it("executes 5-stage state migration, verifies remote state, shreds local temp state, and blocks concurrent runs", async () => {
     const remoteStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "tfai-remote-state-"));

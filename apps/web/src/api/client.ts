@@ -4,6 +4,7 @@ import type {
   AzureConnectionSummary,
   DashboardSummary,
   EnvironmentConfig,
+  GenerateBatchTerraformRequest,
   GenerateTerraformRequest,
   GitAuthMethod,
   GitBranchInfo,
@@ -15,9 +16,12 @@ import type {
   GitProviderType,
   GitRepoInfo,
   GitTreeEntry,
+  RegionalZone,
   TerraformGenerationPreview,
   ToolchainStatus,
-  UserRole
+  UserRole,
+  WorkflowProgressState,
+  WorkflowStageKey
 } from "@tfai/shared";
 
 export interface PullRequestRecord {
@@ -45,11 +49,12 @@ export interface SessionInfo {
 }
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const hasBody = init?.body !== undefined;
   const res = await fetch(path, {
     ...init,
     credentials: "include",
     headers: {
-      "Content-Type": "application/json",
+      ...(hasBody ? { "Content-Type": "application/json" } : {}),
       ...(init?.headers ?? {})
     }
   });
@@ -177,8 +182,27 @@ export const api = {
       `/api/git/connections/${id}/repos/${encodeURIComponent(repo)}/branches`,
       { method: "POST", body: JSON.stringify(payload) }
     ),
+  createPullRequest: (
+    id: string,
+    repo: string,
+    payload: {
+      organization: string;
+      project?: string;
+      title: string;
+      description?: string;
+      sourceBranch: string;
+      targetBranch: string;
+    }
+  ) =>
+    apiRequest<{ id: string; pullRequest: PullRequestRecord }>(
+      `/api/git/connections/${id}/repos/${encodeURIComponent(repo)}/pull-requests`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
   listPullRequests: () => apiRequest<{ pullRequests: PullRequestRecord[] }>("/api/git/pull-requests"),
-  syncPullRequest: (id: string, payload: { connectionId: string; organization: string; project?: string; repository: string }) =>
+  syncPullRequest: (
+    id: string,
+    payload: { connectionId?: string; organization?: string; project?: string; repository?: string }
+  ) =>
     apiRequest<{ pullRequest: PullRequestRecord }>(`/api/git/pull-requests/${id}/sync`, {
       method: "POST",
       body: JSON.stringify(payload)
@@ -210,6 +234,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload)
     }),
+  previewBatchTerraform: (
+    payload: GenerateBatchTerraformRequest & {
+      organization?: string;
+      project?: string;
+      runTerraformValidate?: boolean;
+    }
+  ) =>
+    apiRequest<TerraformGenerationPreview>("/api/terraform/preview-batch", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
   commitChangeset: (
     changesetId: string,
     payload: {
@@ -220,6 +255,7 @@ export const api = {
       baseBranch: string;
       targetBranch?: string;
       strategy: "pr" | "direct_dev";
+      autoCreateRepo?: boolean;
       prTitle?: string;
     }
   ) =>
@@ -227,6 +263,16 @@ export const api = {
       `/api/terraform/changesets/${changesetId}/commit`,
       { method: "POST", body: JSON.stringify(payload) }
     ),
+  getDiscoveredResources: () =>
+    apiRequest<{
+      resourceGroups: Array<{ name: string; source: string; location: string }>;
+      vnets: string[];
+      subnets: string[];
+      nsgs: string[];
+      nics: string[];
+      publicIps: string[];
+      flociReachable: boolean;
+    }>("/api/terraform/discovered-resources"),
   getLandingZoneHierarchy: () =>
     apiRequest<{
       blueprints: Array<{
@@ -452,5 +498,75 @@ export const api = {
       suggestions: Record<string, unknown> | null;
       rationale?: string;
       message?: string;
-    }>("/api/ai-assistant/suggest", { method: "POST", body: JSON.stringify(payload) })
+    }>("/api/ai-assistant/suggest", { method: "POST", body: JSON.stringify(payload) }),
+  getWorkflowState: () =>
+    apiRequest<{ progress: WorkflowProgressState }>("/api/workflow/state"),
+  completeWorkflowAvmSetup: (payload: {
+    gitConnectionId?: string;
+    organization?: string;
+    project?: string;
+    refreshFromUpstream?: boolean;
+    provisionSharedRepos?: boolean;
+  }) =>
+    apiRequest<{
+      progress: WorkflowProgressState;
+      syncResult: { syncedCount: number; resourcesCount: number; patternsCount: number; utilitiesCount: number; source: string };
+      provisionedRepos: Array<{ blueprintKey: string; repository: string; url: string }>;
+    }>("/api/workflow/setup/complete-avm", { method: "POST", body: JSON.stringify(payload) }),
+  completeWorkflowStage: (
+    stage: WorkflowStageKey,
+    payload?: {
+      gitConnectionId?: string;
+      organization?: string;
+      project?: string;
+      provisionRepos?: boolean;
+      storageAccountName?: string;
+      federatedSubject?: string;
+      regions?: RegionalZone[];
+      includeAiGateways?: boolean;
+    }
+  ) =>
+    apiRequest<{
+      progress: WorkflowProgressState;
+      provisioned: Array<{ blueprintKey: string; repository: string; url: string }>;
+    }>(`/api/workflow/stage/${stage}/complete`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {})
+    }),
+  resetWorkflow: () =>
+    apiRequest<{ progress: WorkflowProgressState }>("/api/workflow/reset", {
+      method: "POST",
+      body: JSON.stringify({})
+    }),
+  getFlociStatus: () =>
+    apiRequest<{
+      floci: {
+        reachable: boolean;
+        endpoint: string;
+        uiUrl: string;
+        version?: string;
+        services?: Record<string, string>;
+        resourceGroups: Array<{ id: string; name: string; location: string }>;
+      };
+    }>("/api/pipelines/floci/status"),
+  deployToFloci: (payload: {
+    changesetId?: string;
+    repositoryName?: string;
+    resourceGroupName?: string;
+    location?: string;
+    environment?: string;
+    catalogKey?: string;
+    application?: string;
+  }) =>
+    apiRequest<{
+      deploymentId: string;
+      pipelineName: string;
+      resourceGroup: { id: string; name: string; location: string };
+      deployedResources: Array<{ catalogKey: string; armId: string; statusCode: number }>;
+      stageLogs: Array<{ stageName: string; text: string }>;
+      flociUiUrl: string;
+    }>("/api/pipelines/floci/deploy", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    })
 };

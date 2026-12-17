@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Blocks,
+  BookOpen,
   Bot,
+  CheckCircle2,
   Cloud,
   FolderGit2,
   GitBranch,
   KeyRound,
   Layers,
   LayoutDashboard,
-  LogIn,
+  Lock,
+  LogOut,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -23,48 +26,23 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { useTheme } from "../lib/theme";
+import { LoginPage } from "../pages/LoginPage";
 import { CommandPalette } from "./CommandPalette";
-
-const NAV_GROUPS = [
-  {
-    label: "Workspace",
-    items: [
-      { to: "/", label: "Overview", icon: LayoutDashboard },
-      { to: "/onboarding", label: "Setup Wizard", icon: Sparkles }
-    ]
-  },
-  {
-    label: "Infrastructure",
-    items: [
-      { to: "/workloads", label: "Terraform Studio", icon: FolderGit2 },
-      { to: "/catalog", label: "AVM Catalog", icon: Blocks },
-      { to: "/ai-landing-zone", label: "AI Landing Zone", icon: Bot },
-      { to: "/landing-zones", label: "Landing Zones (L0–L3)", icon: Layers }
-    ]
-  },
-  {
-    label: "Delivery & Governance",
-    items: [
-      { to: "/git", label: "Git & Pull Requests", icon: GitBranch },
-      { to: "/deployments", label: "Pipelines & Deploy", icon: Rocket },
-      { to: "/settings", label: "Environments & RBAC", icon: Settings }
-    ]
-  }
-];
 
 const ROUTE_TITLES: Record<string, string> = {
   "/": "Overview",
-  "/onboarding": "Setup Wizard",
+  "/docs": "User Guide & Documentation",
+  "/onboarding": "Setup & AVM Modules",
   "/catalog": "AVM Resource Catalog",
-  "/workloads": "Terraform Studio",
+  "/workloads": "Level 3 – Workload Studio",
   "/ai-landing-zone": "AI Landing Zone",
-  "/landing-zones": "Landing Zones (L0–L3)",
+  "/landing-zones": "Guided Landing Zones (L0–L2)",
   "/git": "Git & Pull Requests",
   "/deployments": "Pipelines & Deployments",
   "/settings": "Environments & RBAC"
 };
 
-const WIDE_ROUTES = new Set(["/workloads", "/ai-landing-zone", "/git", "/catalog"]);
+const WIDE_ROUTES = new Set(["/workloads", "/ai-landing-zone", "/git", "/catalog", "/landing-zones"]);
 
 export function Layout() {
   const qc = useQueryClient();
@@ -73,14 +51,42 @@ export function Layout() {
   const { resolvedTheme, toggleTheme } = useTheme();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const autoLoginAttempted = useRef(false);
 
   const sessionQuery = useQuery({ queryKey: ["session"], queryFn: api.getSession });
-  const healthQuery = useQuery({ queryKey: ["toolchain-health"], queryFn: api.getToolchainHealth });
-  const dashQuery = useQuery({ queryKey: ["dashboard"], queryFn: api.getDashboard });
+  const isAuthenticated = Boolean(sessionQuery.data?.authenticated);
+
+  const healthQuery = useQuery({
+    queryKey: ["toolchain-health"],
+    queryFn: api.getToolchainHealth,
+    enabled: isAuthenticated
+  });
+  const dashQuery = useQuery({
+    queryKey: ["dashboard"],
+    queryFn: api.getDashboard,
+    enabled: isAuthenticated
+  });
+  const workflowQuery = useQuery({
+    queryKey: ["workflow-state"],
+    queryFn: api.getWorkflowState,
+    enabled: isAuthenticated
+  });
   const aiConfigQuery = useQuery({
     queryKey: ["ai-assistant-config"],
-    queryFn: api.getAiAssistantConfig
+    queryFn: api.getAiAssistantConfig,
+    enabled: isAuthenticated
+  });
+
+  const signOutMutation = useMutation({
+    mutationFn: api.clearSession,
+    onSuccess: () => {
+      sessionStorage.setItem("tfai_manual_signout", "1");
+      qc.setQueryData(["session"], { authenticated: false, user: null });
+      void qc.invalidateQueries({ queryKey: ["session"] });
+    },
+    onError: () => {
+      qc.setQueryData(["session"], { authenticated: false, user: null });
+      void qc.invalidateQueries({ queryKey: ["session"] });
+    }
   });
 
   useEffect(() => {
@@ -99,33 +105,20 @@ export function Layout() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const quickLoginMutation = useMutation({
-    mutationFn: () =>
-      api.createSession({
-        email: "platform-admin@enterprise.local",
-        displayName: "Platform Admin",
-        role: "admin"
-      }),
-    onSuccess: () => {
-      sessionStorage.removeItem("tfai_manual_signout");
-      void qc.invalidateQueries({ queryKey: ["session"] });
-      void qc.invalidateQueries({ queryKey: ["dashboard"] });
-    }
-  });
+  if (sessionQuery.isLoading) {
+    return (
+      <div
+        className="flex min-h-screen items-center justify-center text-sm"
+        style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-secondary)" }}
+      >
+        Initializing workspace session...
+      </div>
+    );
+  }
 
-  // Automatically establish local dev session on first load unless user signed out manually
-  useEffect(() => {
-    if (
-      import.meta.env.DEV &&
-      !autoLoginAttempted.current &&
-      sessionQuery.data &&
-      !sessionQuery.data.authenticated &&
-      !sessionStorage.getItem("tfai_manual_signout")
-    ) {
-      autoLoginAttempted.current = true;
-      quickLoginMutation.mutate();
-    }
-  }, [sessionQuery.data, quickLoginMutation]);
+  if (!isAuthenticated) {
+    return <LoginPage />;
+  }
 
   const user = sessionQuery.data?.user;
   const gitCount = dashQuery.data?.gitConnections.length ?? 0;
@@ -133,6 +126,58 @@ export function Layout() {
   const aiConfigured = Boolean(aiConfigQuery.data?.configured);
   const tfOk = healthQuery.data?.terraform.available;
   const isWideWorkspace = WIDE_ROUTES.has(location.pathname);
+
+  const stages = workflowQuery.data?.progress.stages ?? [];
+  const stageByKey = new Map(stages.map((s) => [s.key, s]));
+  const completedStages = stages.filter((s) => s.completed).length;
+
+  const guidedItems = [
+    {
+      key: "setup",
+      to: "/onboarding",
+      label: "Setup & AVM Modules",
+      icon: Sparkles,
+      stageKey: "setup" as const
+    },
+    {
+      key: "level0",
+      to: "/landing-zones?stage=level0",
+      label: "L0 · Initial Governance",
+      icon: Layers,
+      stageKey: "level0" as const
+    },
+    {
+      key: "level1",
+      to: "/landing-zones?stage=level1",
+      label: "L1 · Governance & Providers",
+      icon: ShieldCheck,
+      stageKey: "level1" as const
+    },
+    {
+      key: "level2",
+      to: "/landing-zones?stage=level2",
+      label: "L2 · Hub & Spoke Regions",
+      icon: Layers,
+      stageKey: "level2" as const
+    },
+    {
+      key: "level3",
+      to: "/workloads",
+      label: "L3 · Workload Studio",
+      icon: FolderGit2,
+      stageKey: "level3" as const
+    }
+  ];
+
+  const opsItems = [
+    { to: "/catalog", label: "AVM Catalog", icon: Blocks },
+    { to: "/ai-landing-zone", label: "AI Landing Zone", icon: Bot },
+    { to: "/git", label: "Git & Pull Requests", icon: GitBranch },
+    { to: "/deployments", label: "Pipelines & Deploy", icon: Rocket },
+    { to: "/settings", label: "Environments & RBAC", icon: Settings }
+  ];
+
+  const activeStageParam = new URLSearchParams(location.search).get("stage");
 
   return (
     <div
@@ -145,12 +190,12 @@ export function Layout() {
 
       <aside
         className={`flex shrink-0 flex-col border-r transition-[width] duration-200 ${
-          sidebarCollapsed ? "w-16" : "w-60"
+          sidebarCollapsed ? "w-16" : "w-64"
         }`}
         style={{ backgroundColor: "var(--bg-sidebar)", borderColor: "var(--border-subtle)" }}
       >
         <div
-          className={`flex items-center border-b px-3 py-3.5 ${
+          className={`flex items-center border-b px-3.5 py-3.5 ${
             sidebarCollapsed ? "justify-center" : "justify-between gap-2"
           }`}
           style={{ borderColor: "var(--border-subtle)" }}
@@ -165,7 +210,7 @@ export function Layout() {
                   border: "1px solid var(--border-subtle)"
                 }}
               >
-                <ShieldCheck className="h-4.5 w-4.5" />
+                <ShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />
               </div>
               <div className="min-w-0">
                 <div
@@ -188,72 +233,198 @@ export function Layout() {
             className="rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
           >
             {sidebarCollapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
             ) : (
-              <PanelLeftClose className="h-4 w-4" />
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
             )}
           </button>
         </div>
 
         <nav aria-label="Primary" className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.label}>
-              {!sidebarCollapsed && (
-                <div
-                  className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider"
+          {/* Workspace */}
+          <div>
+            {!sidebarCollapsed && (
+              <div
+                className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Workspace
+              </div>
+            )}
+            <div className="space-y-0.5">
+              {[
+                { to: "/", label: "Overview", icon: LayoutDashboard },
+                { to: "/docs", label: "User Guide & Docs", icon: BookOpen }
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.to === "/"}
+                    title={sidebarCollapsed ? item.label : undefined}
+                    className={`flex items-center rounded-lg py-2 text-[13px] font-medium transition ${
+                      sidebarCollapsed ? "justify-center px-2" : "gap-2.5 px-2.5"
+                    }`}
+                    style={({ isActive }) =>
+                      isActive
+                        ? {
+                            backgroundColor: "var(--bg-surface)",
+                            color: "var(--text-primary)",
+                            boxShadow: "var(--shadow-card)",
+                            border: "1px solid var(--border-subtle)"
+                          }
+                        : {
+                            color: "var(--text-secondary)",
+                            border: "1px solid transparent"
+                          }
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Guided Sequential Setup & Infrastructure Levels */}
+          <div>
+            {!sidebarCollapsed && (
+              <div className="flex items-center justify-between px-2.5 pb-1.5">
+                <span
+                  className="text-[10px] font-semibold uppercase tracking-wider"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  {group.label}
-                </div>
-              )}
-              <div className="space-y-0.5">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const showSetupBadge = item.to === "/onboarding" && gitCount === 0;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.to === "/"}
-                      title={sidebarCollapsed ? item.label : undefined}
-                      className={`flex items-center rounded-lg py-2 text-[13px] font-medium transition ${
-                        sidebarCollapsed ? "justify-center px-2" : "justify-between px-2.5"
-                      }`}
-                      style={({ isActive }) =>
-                        isActive
-                          ? {
-                              backgroundColor: "var(--bg-surface)",
-                              color: "var(--text-primary)",
-                              boxShadow: "var(--shadow-card)",
-                              border: "1px solid var(--border-subtle)"
-                            }
-                          : {
-                              color: "var(--text-secondary)",
-                              border: "1px solid transparent"
-                            }
-                      }
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className="h-4 w-4 shrink-0" />
-                        {!sidebarCollapsed && <span>{item.label}</span>}
-                      </span>
-                      {!sidebarCollapsed && showSetupBadge && (
-                        <span
-                          className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-                          style={{
-                            backgroundColor: "var(--accent-warm-soft)",
-                            color: "var(--accent-warm)"
-                          }}
-                        >
-                          Start
-                        </span>
-                      )}
-                    </NavLink>
-                  );
-                })}
+                  Guided Workflow
+                </span>
+                <span
+                  className="tabular-nums text-[10px] font-semibold"
+                  style={{ color: "var(--accent-primary)" }}
+                >
+                  {completedStages}/{stages.length || 5}
+                </span>
               </div>
+            )}
+            <div className="space-y-0.5">
+              {guidedItems.map((item) => {
+                const Icon = item.icon;
+                const st = stageByKey.get(item.stageKey);
+                const unlocked = st ? st.unlocked : item.stageKey === "setup";
+                const completed = st ? st.completed : false;
+                const isStageRouteActive =
+                  item.to.startsWith("/landing-zones")
+                    ? location.pathname === "/landing-zones" &&
+                      (activeStageParam === item.stageKey ||
+                        (!activeStageParam &&
+                          workflowQuery.data?.progress.currentStage === item.stageKey))
+                    : location.pathname === item.to;
+
+                return (
+                  <NavLink
+                    key={item.key}
+                    to={item.to}
+                    title={
+                      sidebarCollapsed
+                        ? item.label
+                        : unlocked
+                          ? item.label
+                          : `${item.label} (Locked until previous stage finishes)`
+                    }
+                    className={`flex items-center rounded-lg py-2 text-[13px] font-medium transition ${
+                      sidebarCollapsed ? "justify-center px-2" : "justify-between gap-2 px-2.5"
+                    } ${!unlocked ? "opacity-65" : ""}`}
+                    style={
+                      isStageRouteActive
+                        ? {
+                            backgroundColor: "var(--bg-surface)",
+                            color: "var(--text-primary)",
+                            boxShadow: "var(--shadow-card)",
+                            border: "1px solid var(--border-subtle)"
+                          }
+                        : {
+                            color: unlocked ? "var(--text-secondary)" : "var(--text-muted)",
+                            border: "1px solid transparent"
+                          }
+                    }
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                    </span>
+                    {!sidebarCollapsed && (
+                      <span className="shrink-0">
+                        {completed ? (
+                          <CheckCircle2
+                            className="h-3.5 w-3.5 text-[var(--accent-success)]"
+                            aria-label="Completed"
+                          />
+                        ) : !unlocked ? (
+                          <Lock
+                            className="h-3.5 w-3.5 text-[var(--text-muted)]"
+                            aria-label="Locked"
+                          />
+                        ) : (
+                          <span
+                            className="rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase"
+                            style={{
+                              backgroundColor: "var(--accent-primary-soft)",
+                              color: "var(--accent-primary)"
+                            }}
+                          >
+                            Next
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </NavLink>
+                );
+              })}
             </div>
-          ))}
+          </div>
+
+          {/* Catalog & Operations */}
+          <div>
+            {!sidebarCollapsed && (
+              <div
+                className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Catalog &amp; Delivery
+              </div>
+            )}
+            <div className="space-y-0.5">
+              {opsItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    title={sidebarCollapsed ? item.label : undefined}
+                    className={`flex items-center rounded-lg py-2 text-[13px] font-medium transition ${
+                      sidebarCollapsed ? "justify-center px-2" : "gap-2.5 px-2.5"
+                    }`}
+                    style={({ isActive }) =>
+                      isActive
+                        ? {
+                            backgroundColor: "var(--bg-surface)",
+                            color: "var(--text-primary)",
+                            boxShadow: "var(--shadow-card)",
+                            border: "1px solid var(--border-subtle)"
+                          }
+                        : {
+                            color: "var(--text-secondary)",
+                            border: "1px solid transparent"
+                          }
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
         </nav>
 
         <div
@@ -277,38 +448,35 @@ export function Layout() {
               </span>
             </div>
           )}
-          {!sidebarCollapsed && (
-            <div className="surface-card p-2.5">
-              {user ? (
-                <div>
-                  <div className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
-                    {user.displayName}
-                  </div>
-                  <div
-                    className="mt-0.5 flex items-center justify-between"
-                    style={{ color: "var(--text-muted)" }}
-                  >
-                    <span className="truncate text-[11px]">{user.email}</span>
-                    <span
-                      className="ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
-                      style={{
-                        backgroundColor: "var(--accent-primary-soft)",
-                        color: "var(--accent-primary)"
-                      }}
-                    >
-                      {user.role}
-                    </span>
-                  </div>
+          {!sidebarCollapsed && user && (
+            <div className="surface-card space-y-2 p-2.5">
+              <div>
+                <div className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
+                  {user.displayName}
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => quickLoginMutation.mutate()}
-                  className="btn-primary w-full text-xs"
+                <div
+                  className="mt-0.5 flex items-center justify-between"
+                  style={{ color: "var(--text-muted)" }}
                 >
-                  <LogIn className="h-3.5 w-3.5" /> Sign In (Admin)
-                </button>
-              )}
+                  <span className="truncate text-[11px]">{user.email}</span>
+                  <span
+                    className="ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                    style={{
+                      backgroundColor: "var(--accent-primary-soft)",
+                      color: "var(--accent-primary)"
+                    }}
+                  >
+                    {user.role}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => signOutMutation.mutate()}
+                className="btn-secondary w-full py-1 text-[11px]"
+              >
+                <LogOut className="h-3 w-3" aria-hidden="true" /> Sign Out
+              </button>
             </div>
           )}
         </div>
@@ -329,8 +497,8 @@ export function Layout() {
               className="surface-inset flex items-center gap-2.5 px-3 py-1.5 text-xs transition hover:opacity-90"
               style={{ color: "var(--text-secondary)", minWidth: "220px" }}
             >
-              <Search className="h-3.5 w-3.5 shrink-0" />
-              <span className="flex-1 text-left">Jump to resource or setup...</span>
+              <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="flex-1 text-left">Jump to resource or stage...</span>
               <kbd
                 className="rounded border px-1.5 py-0.5 text-[10px]"
                 style={{
@@ -354,39 +522,8 @@ export function Layout() {
                 color: gitCount > 0 ? "var(--accent-success)" : "var(--accent-warm)"
               }}
             >
-              <GitBranch className="h-3.5 w-3.5" />
-              {gitCount > 0 ? `Git Ready (${gitCount})` : "1. Connect Git (Primary)"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate("/onboarding?step=azure")}
-              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition"
-              style={{
-                borderColor: "var(--border-subtle)",
-                backgroundColor:
-                  azCount > 0 ? "var(--accent-primary-soft)" : "var(--bg-surface-subtle)",
-                color: azCount > 0 ? "var(--accent-primary)" : "var(--text-secondary)"
-              }}
-            >
-              <Cloud className="h-3.5 w-3.5" />
-              {azCount > 0 ? `Azure Sub (${azCount})` : "2. Azure (Optional)"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate("/onboarding?step=ai")}
-              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition"
-              style={{
-                borderColor: "var(--border-subtle)",
-                backgroundColor: aiConfigured
-                  ? "var(--accent-purple-soft)"
-                  : "var(--bg-surface-subtle)",
-                color: aiConfigured ? "var(--accent-purple)" : "var(--text-secondary)"
-              }}
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              {aiConfigured ? "AI Assist On" : "3. AI Key (Optional)"}
+              <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+              {gitCount > 0 ? `Git Connected (${gitCount})` : "Connect Git"}
             </button>
           </div>
 
@@ -398,18 +535,27 @@ export function Layout() {
               className="btn-secondary px-2.5"
             >
               {resolvedTheme === "dark" ? (
-                <Sun className="h-4 w-4" />
+                <Sun className="h-4 w-4" aria-hidden="true" />
               ) : (
-                <Moon className="h-4 w-4" />
+                <Moon className="h-4 w-4" aria-hidden="true" />
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => navigate("/workloads")}
-              className="btn-primary"
-            >
-              + New Resource
-            </button>
+            {location.pathname !== "/workloads" && (
+              <button
+                type="button"
+                onClick={() => {
+                  const stage = workflowQuery.data?.progress.currentStage ?? "setup";
+                  if (stage === "setup") navigate("/onboarding");
+                  else if (stage === "level3") navigate("/workloads");
+                  else navigate(`/landing-zones?stage=${stage}`);
+                }}
+                className="btn-primary"
+              >
+                {workflowQuery.data?.progress.currentStage === "level3"
+                  ? "+ New Resource"
+                  : "Continue Guided Flow →"}
+              </button>
+            )}
           </div>
         </header>
 

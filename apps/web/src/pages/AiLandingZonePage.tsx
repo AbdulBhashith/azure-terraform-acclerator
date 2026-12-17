@@ -41,7 +41,7 @@ export function AiLandingZonePage() {
   const [tab, setTab] = useState<TabMode>("gateway");
   const [region, setRegion] = useState<RegionalZone>("asia");
   const [azureLocation, setAzureLocation] = useState("southeastasia");
-  const [application, setApplication] = useState("terasmus");
+  const [application, setApplication] = useState("bashith");
   const [environment, setEnvironment] = useState("dev");
   const [apimSku, setApimSku] = useState("StandardV2_1");
   const [deploymentMode, setDeploymentMode] = useState<"ailz-integrated" | "standalone">(

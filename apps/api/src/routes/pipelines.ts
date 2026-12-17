@@ -11,11 +11,17 @@ import type { AppDb } from "../db/database.js";
 import {
   deployments,
   environments,
+  generatedChangesets,
   gitConnections,
   landingZoneRepositories,
   workloadEnvironments,
   workloads
 } from "../db/schema.js";
+import {
+  deployResourceToFloci,
+  ensureFlociResourceGroup,
+  getFlociStatus
+} from "../services/azure/floci-client.js";
 import { AdoPipelinesClient } from "../services/pipeline/ado-pipelines-client.js";
 import { generateRepositoryAzurePipelineYaml } from "../services/pipeline/pipeline-generator.js";
 import { recordAuditLog } from "../services/security/audit.js";
@@ -280,6 +286,157 @@ export function registerPipelineRoutes(
       } catch (err) {
         return reply.code(502).send({ error: (err as Error).message });
       }
+    }
+  );
+
+  // Local Floci Container Emulator integration for offline pipeline & deployment testing
+  app.get("/api/pipelines/floci/status", async () => {
+    const floci = await getFlociStatus();
+    return { floci };
+  });
+
+  app.post(
+    "/api/pipelines/floci/deploy",
+    { preHandler: requireRole("developer") },
+    async (request, reply) => {
+      const session = (request as typeof request & { authSession?: AuthSession }).authSession!;
+      const bodySchema = z.object({
+        changesetId: z.string().optional(),
+        repositoryName: z.string().default("azure-level3-app-bashith-eu2"),
+        resourceGroupName: z.string().trim().min(2).optional(),
+        location: z.string().trim().default("eastus2"),
+        environment: z.string().trim().default("dev"),
+        catalogKey: z.string().trim().default("aks"),
+        application: z.string().trim().default("bashith")
+      });
+      const parsed = bodySchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "Invalid Floci payload" });
+      }
+      const data = parsed.data;
+      const floci = await getFlociStatus();
+      if (!floci.reachable) {
+        return reply.code(503).send({
+          error: `Local Floci container (${floci.endpoint}) is not running. Start 'floci-az' Docker container to test deployments locally.`
+        });
+      }
+
+      let resourcesToDeploy: Array<{ catalogKey: string; name: string }> = [
+        { catalogKey: data.catalogKey, name: `${data.application}-${data.catalogKey}-${data.environment}` }
+      ];
+      let rgName =
+        data.resourceGroupName || `rg-${data.application.toLowerCase()}-${data.location.toLowerCase()}-${data.environment.toLowerCase()}`;
+      let stateKey = `level3/app/${data.application.toLowerCase()}/${data.location.toLowerCase()}/${data.environment.toLowerCase()}/infrastructure.tfstate`;
+      let repoName = data.repositoryName;
+
+      if (data.changesetId) {
+        const cs = await db
+          .select()
+          .from(generatedChangesets)
+          .where(eq(generatedChangesets.id, data.changesetId))
+          .get();
+        if (cs) {
+          const diff = JSON.parse(cs.diffSummaryJson) as {
+            stateKey?: string;
+            repositoryName?: string;
+            resourcesSummary?: Array<{ catalogKey: string; tfvarsPath: string }>;
+            mergeResult?: { mergedFiles?: Record<string, string> };
+          };
+          stateKey = diff.stateKey ?? stateKey;
+          repoName = diff.repositoryName ?? repoName;
+          const merged = diff.mergeResult?.mergedFiles ?? {};
+          const firstTfvars = Object.values(merged).find((c) => c.includes("resource_group_name"));
+          const rgMatch = firstTfvars?.match(/resource_group_name\s*=\s*"([^"]+)"/);
+          if (rgMatch?.[1] && !data.resourceGroupName) rgName = rgMatch[1];
+
+          if (diff.resourcesSummary && diff.resourcesSummary.length > 0) {
+            resourcesToDeploy = diff.resourcesSummary.map((r) => ({
+              catalogKey: r.catalogKey,
+              name: `${data.application}-${r.catalogKey.replace(/[^a-z0-9]/gi, "").slice(0, 12)}-${data.environment}`
+            }));
+          } else {
+            resourcesToDeploy = cs.resourceCatalogKey.split(",").map((k) => ({
+              catalogKey: k,
+              name: `${data.application}-${k.replace(/[^a-z0-9]/gi, "").slice(0, 12)}-${data.environment}`
+            }));
+          }
+        }
+      }
+
+      const stageLogs: Array<{ stageName: string; text: string }> = [
+        {
+          stageName: "Stage 1–4: .tfvars Validation & Level 1 Policy Inheritance",
+          text: `Verified repository '${repoName}' (.tfvars-only) inheriting Level 1 governance providers/versions.`
+        }
+      ];
+
+      const rg = await ensureFlociResourceGroup({
+        resourceGroupName: rgName,
+        location: data.location,
+        tags: { environment: data.environment, application: data.application }
+      });
+      stageLogs.push({
+        stageName: "Stage 5–6: Resource Group Provisioning (Floci ARM)",
+        text: `Ensured Resource Group '${rg.name}' in '${rg.location}' (${rg.id}).`
+      });
+
+      const deployedResources: Array<{ catalogKey: string; armId: string; statusCode: number }> = [];
+      for (const item of resourcesToDeploy) {
+        const res = await deployResourceToFloci({
+          resourceGroupName: rg.name,
+          location: data.location,
+          catalogKey: item.catalogKey,
+          resourceName: item.name
+        });
+        deployedResources.push({ catalogKey: item.catalogKey, ...res });
+      }
+      stageLogs.push({
+        stageName: "Stage 7–11: Floci Emulator Apply & Verification",
+        text: `Applied ${deployedResources.length} resource(s) into Floci ARM (${floci.endpoint}): ${deployedResources.map((r) => `${r.catalogKey} [HTTP ${r.statusCode}]`).join(", ")}`
+      });
+
+      const deploymentId = crypto.randomUUID();
+      const pipelineName = `PL-FLOCI-${data.application.toUpperCase()}-${data.environment.toUpperCase()}`;
+      const now = new Date().toISOString();
+      await db.insert(deployments).values({
+        id: deploymentId,
+        workloadEnvId: repoName,
+        pullRequestId: null,
+        pipelineName,
+        providerRunId: `floci:${deploymentId.slice(0, 8)}`,
+        runUrl: floci.uiUrl,
+        environmentCode: data.environment.toLowerCase(),
+        stateKey,
+        status: "succeeded",
+        planSummaryJson: JSON.stringify({
+          target: "floci-local-emulator",
+          resourceGroupName: rg.name,
+          location: data.location,
+          deployedResources
+        }),
+        triggeredBy: session.email,
+        startedAt: now,
+        finishedAt: now
+      });
+
+      await recordAuditLog(db, {
+        session,
+        action: "pipeline.floci.deploy",
+        targetType: "deployment",
+        targetId: deploymentId,
+        outcome: "success",
+        details: { resourceGroupName: rg.name, deployedCount: deployedResources.length },
+        request
+      });
+
+      return reply.code(201).send({
+        deploymentId,
+        pipelineName,
+        resourceGroup: rg,
+        deployedResources,
+        stageLogs,
+        flociUiUrl: floci.uiUrl
+      });
     }
   );
 }

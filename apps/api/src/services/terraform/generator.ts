@@ -1,8 +1,10 @@
 import {
   deriveAllEnterpriseNames,
+  getAzureLocationCode,
   isApprovedLocationForRegion,
   resolveResourceFileBase,
   type AvmModuleCatalogEntry,
+  type GenerateBatchTerraformRequest,
   type GenerateTerraformRequest
 } from "@tfai/shared";
 import { buildSharedModuleFolder } from "../avm/avm-sync-service.js";
@@ -19,8 +21,13 @@ function toHclLiteral(value: unknown): string {
     return `[${value.map((v) => toHclLiteral(v)).join(", ")}]`;
   }
   if (value && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .map(([k, v]) => `    ${k} = ${toHclLiteral(v)}`)
+    const keys = Object.entries(value as Record<string, unknown>);
+    if (keys.length === 0) return "{}";
+    const entries = keys
+      .map(([k, v]) => {
+        const safeKey = /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(k) ? k : JSON.stringify(k);
+        return `    ${safeKey} = ${toHclLiteral(v)}`;
+      })
       .join("\n");
     return `{\n${entries}\n  }`;
   }
@@ -35,6 +42,8 @@ function inferTfType(fieldType: string): string {
       return "bool";
     case "string_array":
       return "list(string)";
+    case "json":
+      return "any";
     default:
       return "string";
   }
@@ -95,23 +104,39 @@ export function buildResourceTerraformModuleFile(
       ? `replace("${resourceNamePrefix}\${var.application}\${var.region}\${var.environment}", "-", "")`
       : `"${resourceNamePrefix}-\${local.name_prefix}"`;
 
+  const usesParentId =
+    moduleEntry.catalogKey === "aks" ||
+    moduleEntry.catalogKey === "vnet" ||
+    (moduleEntry.inputsSchema.some((f) => f.name === "parent_id") &&
+      !moduleEntry.inputsSchema.some((f) => f.name === "resource_group_name"));
+
+  const rgBindingBlock = `resource "azurerm_resource_group" "workload" {
+  count    = var.create_resource_group ? 1 : 0
+  name     = var.resource_group_name != "" ? var.resource_group_name : "rg-\${local.name_prefix}"
+  location = var.location
+  tags     = local.mandatory_tags
+}
+
+data "azurerm_resource_group" "existing" {
+  count = var.create_resource_group ? 0 : 1
+  name  = var.resource_group_name
+}`;
+
   const moduleBody = isUtility
     ? `module "${modIdent}" {
   source  = "${moduleEntry.avmSource}"
   version = "${moduleEntry.pinnedVersion}"
 }`
     : isAzApi || moduleEntry.moduleType === "pattern"
-      ? `module "${modIdent}" {
+      ? `${rgBindingBlock}
+
+module "${modIdent}" {
   source  = "${moduleEntry.avmSource}"
   version = "${moduleEntry.pinnedVersion}"
 
-  # Pattern / resource module inputs mapped from *.tfvars
+  # Pattern / azapi module inputs mapped from *.tfvars and resolved_resource_group_*
 }`
-      : `resource "azurerm_resource_group" "workload" {
-  name     = "rg-\${local.name_prefix}"
-  location = var.location
-  tags     = local.mandatory_tags
-}
+      : `${rgBindingBlock}
 
 module "${modIdent}" {
   source  = "${moduleEntry.avmSource}"
@@ -119,7 +144,7 @@ module "${modIdent}" {
 
   name                = ${resourceNameExpr}
   location            = var.location
-${moduleEntry.catalogKey === "aks" || moduleEntry.catalogKey === "vnet" ? "  parent_id           = azurerm_resource_group.workload.id" : "  resource_group_name = azurerm_resource_group.workload.name"}
+${usesParentId ? "  parent_id           = local.resolved_resource_group_id" : "  resource_group_name = local.resolved_resource_group_name"}
 ${extraAttrs}
   tags = local.mandatory_tags
 }`;
@@ -141,41 +166,12 @@ ${extraAttrs}
 
   const tfContent = `# Resource Stack: ${fileBase}.tf (lives in azure-shared-avm-enterprise-modules/${folderPath})
 # Official AVM Module: ${moduleEntry.avmSource} (v${moduleEntry.pinnedVersion})
-
-terraform {
-  required_version = ">= 1.13.0, < 2.0.0"
-
-  backend "azurerm" {
-    use_azuread_auth = true
-  }
-
-  required_providers {
-    azurerm = {
-      source  = "hashicorp/azurerm"
-      version = "= 4.81.0"
-    }
-    azapi = {
-      source  = "Azure/azapi"
-      version = "= 2.13.0"
-    }
-  }
-}
-
-provider "azurerm" {
-  features {
-    key_vault {
-      purge_soft_delete_on_destroy    = false
-      recover_soft_deleted_key_vaults = true
-    }
-  }
-}
-
-provider "azapi" {}
-
-data "azurerm_client_config" "current" {}
+# Providers, Terraform version constraints & azurerm backend are inherited centrally from Level 1 Governance (stacks/level1/versions.tf & providers.tf).
 
 locals {
   name_prefix = "\${var.application}-\${var.region}-\${var.environment}"
+  resolved_resource_group_name = var.create_resource_group ? azurerm_resource_group.workload[0].name : data.azurerm_resource_group.existing[0].name
+  resolved_resource_group_id   = var.create_resource_group ? azurerm_resource_group.workload[0].id : data.azurerm_resource_group.existing[0].id
   mandatory_tags = merge(
     {
       application        = var.application
@@ -187,6 +183,24 @@ locals {
     },
     var.tags
   )
+}
+
+variable "create_resource_group" {
+  type        = bool
+  description = "True to provision a new Azure Resource Group; false to bind to an existing or pipeline-created Resource Group."
+  default     = true
+}
+
+variable "resource_group_name" {
+  type        = string
+  description = "Target Azure Resource Group name (created when create_resource_group=true, or mapped existing RG otherwise)."
+  default     = ""
+}
+
+variable "dependent_resources" {
+  type        = map(string)
+  description = "Optional bindings to pre-created or companion resources (vnet, subnet, nsg, nic, public_ip, log_analytics)."
+  default     = {}
 }
 
 variable "application" {
@@ -251,6 +265,7 @@ export function synthesizeTerraformBundle(
   const derivedNames = deriveAllEnterpriseNames({
     level: req.level,
     region: req.region,
+    azureLocation: req.azureLocation,
     workloadKind: req.level === "level3" ? req.workloadKind ?? "app" : undefined,
     application: req.application,
     environment: req.environment,
@@ -261,6 +276,11 @@ export function synthesizeTerraformBundle(
   const modIdent = toTfIdent(fileBase || moduleEntry.catalogKey);
   const appSlug = req.application.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
   const envSlug = req.environment.trim().toLowerCase();
+  const locCode = getAzureLocationCode(req.azureLocation) || req.region;
+  const rgMode = req.resourceGroup?.mode ?? "create_new";
+  const resolvedRgName =
+    req.resourceGroup?.name?.trim() || `rg-${appSlug}-${locCode}-${envSlug}`;
+  const depsEntries = Object.entries(req.dependencies ?? {}).filter(([, v]) => Boolean(v && v.trim()));
 
   const sharedRepoUrl =
     options?.sharedModulesRepoUrl ||
@@ -275,19 +295,34 @@ export function synthesizeTerraformBundle(
     `# Target Repository Scope: ${req.level} (.tfvars-only configuration; no .tf files stored here)`,
     `# Referenced Terraform Stack: ${referencedModuleSource}`,
     `# Official AVM Module       : ${moduleEntry.avmSource} (v${moduleEntry.pinnedVersion})`,
+    `# Region Code Mapping       : ${req.azureLocation.toLowerCase()} -> ${locCode.toUpperCase()}`,
     "",
-    `application = ${JSON.stringify(appSlug)}`,
-    `environment = ${JSON.stringify(envSlug)}`,
-    `region      = ${JSON.stringify(req.region)}`,
-    `location    = ${JSON.stringify(req.azureLocation.toLowerCase())}`,
-    `cost_center = ${JSON.stringify(req.costCenter)}`
+    `application           = ${JSON.stringify(appSlug)}`,
+    `environment           = ${JSON.stringify(envSlug)}`,
+    `region                = ${JSON.stringify(req.region)}`,
+    `location              = ${JSON.stringify(req.azureLocation.toLowerCase())}`,
+    `cost_center           = ${JSON.stringify(req.costCenter)}`,
+    `create_resource_group = ${rgMode === "create_new" ? "true" : "false"}`,
+    `resource_group_name   = ${JSON.stringify(resolvedRgName)}`
   ];
+
+  if (depsEntries.length > 0) {
+    tfvarsLines.push(
+      `dependent_resources   = ${toHclLiteral(Object.fromEntries(depsEntries))}`
+    );
+  }
 
   for (const field of moduleEntry.inputsSchema) {
     const varName = `${modIdent}_${toTfIdent(field.name)}`;
-    const value =
-      req.properties[field.name] !== undefined ? req.properties[field.name] : field.defaultValue;
-    if (value !== undefined) {
+    const explicitlyProvided = req.properties[field.name] !== undefined;
+    if (
+      !explicitlyProvided &&
+      ["name", "location", "resource_group_name", "parent_id"].includes(field.name)
+    ) {
+      continue;
+    }
+    const value = explicitlyProvided ? req.properties[field.name] : field.defaultValue;
+    if (value !== undefined && (value !== null || explicitlyProvided)) {
       tfvarsLines.push(`${varName} = ${toHclLiteral(value)}`);
     }
   }
@@ -327,6 +362,81 @@ Configuration-only Enterprise Landing Zone repository (**\`.tfvars\` only — no
       "pipelines/azure-pipelines.yml": pipelineYaml.yamlContent,
       "README.md": readmeMd
     }
+  };
+}
+
+export interface MultiResourceBundleResult {
+  files: Record<string, string>;
+  referencedModuleFiles: Record<string, string>;
+  derivedNames: ReturnType<typeof deriveAllEnterpriseNames>;
+  resourcesSummary: Array<{
+    catalogKey: string;
+    resourceName: string;
+    tfvarsPath: string;
+    referencedModuleSource: string;
+  }>;
+}
+
+/**
+ * Backend multi-resource synthesis supporting multiple Azure resources in one Pull Request.
+ * Produces one `<resource>.tfvars` per resource while inheriting Level 1 central providers/versions.
+ */
+export function synthesizeMultiResourceTerraformBundle(
+  items: Array<{
+    moduleEntry: AvmModuleCatalogEntry;
+    properties: Record<string, unknown>;
+    sourceMode?: "official_avm" | "enterprise_wrapper";
+    resourceGroup?: GenerateTerraformRequest["resourceGroup"];
+    dependencies?: GenerateTerraformRequest["dependencies"];
+  }>,
+  req: Omit<GenerateBatchTerraformRequest, "resources">,
+  options?: { sharedModulesRepoUrl?: string; adoProject?: string }
+): MultiResourceBundleResult {
+  if (items.length === 0) {
+    throw new Error("At least one resource is required for multi-resource synthesis.");
+  }
+  const mergedFiles: Record<string, string> = {};
+  const mergedReferenced: Record<string, string> = {};
+  const resourcesSummary: MultiResourceBundleResult["resourcesSummary"] = [];
+  let firstDerived: ReturnType<typeof deriveAllEnterpriseNames> | null = null;
+
+  for (const item of items) {
+    const single = synthesizeTerraformBundle(
+      item.moduleEntry,
+      {
+        catalogKey: item.moduleEntry.catalogKey,
+        level: req.level,
+        workloadKind: req.workloadKind,
+        application: req.application,
+        region: req.region,
+        azureLocation: req.azureLocation,
+        environment: req.environment,
+        costCenter: req.costCenter,
+        component: req.component,
+        sourceMode: item.sourceMode ?? "official_avm",
+        resourceGroup: item.resourceGroup ?? req.resourceGroup,
+        dependencies: item.dependencies ?? req.dependencies,
+        properties: item.properties
+      },
+      options
+    );
+    if (!firstDerived) firstDerived = single.derivedNames;
+    Object.assign(mergedFiles, single.files);
+    Object.assign(mergedReferenced, single.referencedModuleFiles);
+    const tfvarsPath = Object.keys(single.files).find((k) => k.endsWith(".tfvars")) ?? "";
+    resourcesSummary.push({
+      catalogKey: item.moduleEntry.catalogKey,
+      resourceName: item.moduleEntry.resourceName,
+      tfvarsPath,
+      referencedModuleSource: single.referencedModuleSource
+    });
+  }
+
+  return {
+    files: mergedFiles,
+    referencedModuleFiles: mergedReferenced,
+    derivedNames: firstDerived!,
+    resourcesSummary
   };
 }
 

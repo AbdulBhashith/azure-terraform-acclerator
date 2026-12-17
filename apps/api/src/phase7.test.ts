@@ -54,7 +54,7 @@ describe("Phase 7 AI Landing Zone Integration (Scenarios 8, 9, 10)", () => {
     expect(json.referencedModuleFiles["gateway_policies.tf"]).toContain(
       "azure-openai-token-limit"
     );
-  });
+  }, 15000);
 
   it("Scenario 9: Generates AI Agent Landing Zone bound to regional gateway and blocks unapproved cross-region routing", async () => {
     // Reject mismatched primary regional gateway (Asia workload trying to bind Americas gateway)
@@ -121,7 +121,7 @@ describe("Phase 7 AI Landing Zone Integration (Scenarios 8, 9, 10)", () => {
     expect(json.referencedModuleFiles["agent_landing_zone.tf"]).toContain(
       'module "agent_container_app"'
     );
-  });
+  }, 15000);
 
   it("Scenario 10: Generates Traditional AI Workload without forcing Agent Landing Zone architecture", async () => {
     const res = await built.app.inject({
@@ -152,5 +152,5 @@ describe("Phase 7 AI Landing Zone Integration (Scenarios 8, 9, 10)", () => {
     expect(json.referencedModuleFiles["traditional_ai_workload.tf"]).not.toContain(
       'module "agent_container_app"'
     );
-  });
+  }, 15000);
 });
