@@ -4,7 +4,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   Blocks,
   CheckCircle2,
-  Cloud,
   Code2,
   Columns2,
   FolderPlus,
@@ -245,19 +244,6 @@ export function WorkloadsPage() {
         setViewMode("split");
       }
       void qc.invalidateQueries({ queryKey: ["discovered-resources"] });
-    },
-    onError: (e: Error) => setStatusBanner({ kind: "err", text: e.message })
-  });
-
-  const flociDeployMutation = useMutation({
-    mutationFn: api.deployToFloci,
-    onSuccess: (res) => {
-      setStatusBanner({
-        kind: "ok",
-        text: `Deployed to Local Floci '${res.resourceGroup.name}' (${res.deployedResources.length} resource(s)). View in Floci UI (${res.flociUiUrl}).`
-      });
-      void qc.invalidateQueries({ queryKey: ["discovered-resources"] });
-      void qc.invalidateQueries({ queryKey: ["deployments"] });
     },
     onError: (e: Error) => setStatusBanner({ kind: "err", text: e.message })
   });
@@ -1156,27 +1142,6 @@ export function WorkloadsPage() {
                   </div>
                   {gitConnectionId && (
                     <div className="flex flex-wrap items-center gap-2">
-                      {discoveredQuery.data?.flociReachable && (
-                        <button
-                          type="button"
-                          disabled={flociDeployMutation.isPending}
-                          onClick={() =>
-                            flociDeployMutation.mutate({
-                              changesetId: preview.changesetId,
-                              repositoryName: effectiveRepoName || preview.repositoryName,
-                              resourceGroupName: effectiveRgBinding.name,
-                              location: azureLocation,
-                              environment,
-                              application,
-                              catalogKey: selectedMod?.catalogKey ?? catalogKey
-                            })
-                          }
-                          className="btn-secondary"
-                        >
-                          <Cloud className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                          {flociDeployMutation.isPending ? "Deploying Floci..." : "Test on Floci"}
-                        </button>
-                      )}
                       <select
                         aria-label="Push Strategy"
                         value={strategy}

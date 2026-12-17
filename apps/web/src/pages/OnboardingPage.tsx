@@ -260,11 +260,9 @@ export function OnboardingPage() {
   const tokenHelperUrl =
     provider === "github"
       ? "https://github.com/settings/tokens/new?scopes=repo,read:org,workflow&description=TFAI+Enterprise+Platform"
-      : provider === "gitea"
-        ? `${(baseUrl || "http://localhost:3000").replace(/\/+$/, "")}/user/settings/applications`
-        : organization.trim()
-          ? `https://dev.azure.com/${encodeURIComponent(organization.trim())}/_usersSettings/tokens`
-          : "https://dev.azure.com/";
+      : organization.trim()
+        ? `https://dev.azure.com/${encodeURIComponent(organization.trim())}/_usersSettings/tokens`
+        : "https://dev.azure.com/";
 
   const initializedRepoCount = blueprints.filter((b) => b.initialized).length;
 
@@ -503,36 +501,6 @@ export function OnboardingPage() {
                   </div>
                 </div>
               </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setProvider("gitea");
-                  setAuthMethod("pat_encrypted");
-                  setBaseUrl("http://localhost:3000");
-                }}
-                className="surface-inset flex items-start gap-3 p-4 text-left transition"
-                style={
-                  provider === "gitea"
-                    ? {
-                        borderColor: "var(--accent-primary)",
-                        backgroundColor: "var(--accent-primary-soft)"
-                      }
-                    : {}
-                }
-              >
-                <div className="surface-card flex h-9 w-9 shrink-0 items-center justify-center">
-                  <FolderGit2 className="h-4.5 w-4.5 text-[var(--accent-success)]" />
-                </div>
-                <div>
-                  <div className="text-sm font-semibold text-[var(--text-primary)]">
-                    Gitea (Local Docker)
-                  </div>
-                  <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                    Full local sandbox testing against Gitea container API v1.
-                  </div>
-                </div>
-              </button>
             </div>
 
             <form
@@ -573,9 +541,7 @@ export function OnboardingPage() {
                       htmlFor={`${baseId}-gh-org`}
                       className="block text-xs font-medium text-[var(--text-secondary)]"
                     >
-                      {provider === "gitea"
-                        ? "Target Gitea Org (optional — auto-detected)"
-                        : "Target GitHub Org (optional — auto-detected)"}
+                      Target GitHub Org (optional — auto-detected)
                     </label>
                     <input
                       id={`${baseId}-gh-org`}
@@ -595,9 +561,7 @@ export function OnboardingPage() {
                     >
                       {provider === "github"
                         ? "GitHub Personal / Fine-grained Token *"
-                        : provider === "gitea"
-                          ? "Gitea Access Token *"
-                          : "Azure DevOps Scoped Token / OAuth Bearer *"}
+                        : "Azure DevOps Scoped Token / OAuth Bearer *"}
                     </label>
                     <a
                       href={tokenHelperUrl}
@@ -616,9 +580,7 @@ export function OnboardingPage() {
                     placeholder={
                       provider === "github"
                         ? "ghp_... or github_pat_... (repo, read:org, workflow)"
-                        : provider === "gitea"
-                          ? "Paste Gitea API token (all scopes)..."
-                          : "Paste ADO token (Code Read & Write, Project Read)..."
+                        : "Paste ADO token (Code Read & Write, Project Read)..."
                     }
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
@@ -716,14 +678,10 @@ export function OnboardingPage() {
                   ) : (
                     <div>
                       <label className="block text-xs font-medium text-[var(--text-secondary)]">
-                        {provider === "gitea"
-                          ? "Gitea Server URL"
-                          : "Custom GitHub Enterprise API URL"}
+                        Custom GitHub Enterprise API URL
                       </label>
                       <input
-                        placeholder={
-                          provider === "gitea" ? "http://localhost:3000" : "https://api.github.com"
-                        }
+                        placeholder="https://api.github.com"
                         value={baseUrl}
                         onChange={(e) => setBaseUrl(e.target.value)}
                         className="input-material mt-1 w-full"

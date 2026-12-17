@@ -5,7 +5,6 @@ import type { AppDb } from "../../db/database.js";
 import { gitConnections } from "../../db/schema.js";
 import { decryptSecret } from "../security/crypto.js";
 import { AzureDevOpsAdapter } from "./ado-adapter.js";
-import { GiteaAdapter } from "./gitea-adapter.js";
 import { GitHubAdapter } from "./github-adapter.js";
 import { GitProviderError, type GitProviderAdapter } from "./types.js";
 
@@ -18,13 +17,6 @@ export function createAdapterFromParams(params: {
 }): GitProviderAdapter {
   if (params.provider === "github") {
     return new GitHubAdapter({
-      token: params.token,
-      baseUrl: params.baseUrl,
-      authMethod: params.authMethod
-    });
-  }
-  if (params.provider === "gitea") {
-    return new GiteaAdapter({
       token: params.token,
       baseUrl: params.baseUrl,
       authMethod: params.authMethod

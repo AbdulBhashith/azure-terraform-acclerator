@@ -8,7 +8,7 @@ const SECTIONS = [
     title: "Sign In, Connect GitHub / Azure DevOps & Optional Subscription",
     icon: Sparkles,
     summary:
-      "Authenticate into the console, authorize Azure DevOps or GitHub (or local Gitea for isolated testing), and optionally connect an Azure Subscription.",
+      "Authenticate into the console, authorize Azure DevOps or GitHub, and optionally connect an Azure Subscription.",
     points: [
       "Azure DevOps & GitHub tokens are encrypted at rest with AES-256-GCM and never exposed to browser storage.",
       "Azure Subscription setup is 100% optional during initial configuration—skip it anytime and still configure all L0–L3 repositories.",

@@ -20,7 +20,6 @@ import {
   landingZoneRepositories,
   pullRequests
 } from "../db/schema.js";
-import { getFlociStatus } from "../services/azure/floci-client.js";
 import { getCatalogModuleByKey } from "../services/catalog/catalog-service.js";
 import { resolveGitAdapter } from "../services/git/factory.js";
 import { recordAuditLog } from "../services/security/audit.js";
@@ -513,7 +512,6 @@ export function registerTerraformRoutes(
   app.get("/api/terraform/discovered-resources", async () => {
     const csRows = await db.select().from(generatedChangesets).orderBy(desc(generatedChangesets.createdAt)).limit(40);
     const depRows = await db.select().from(deployments).orderBy(desc(deployments.startedAt)).limit(25);
-    const floci = await getFlociStatus();
 
     const rgsMap = new Map<string, { name: string; source: string; location: string }>();
     const vnets = new Set<string>();
@@ -521,10 +519,6 @@ export function registerTerraformRoutes(
     const nsgs = new Set<string>();
     const nics = new Set<string>();
     const publicIps = new Set<string>();
-
-    for (const fg of floci.resourceGroups) {
-      rgsMap.set(fg.name, { name: fg.name, source: "Floci Local Azure", location: fg.location });
-    }
 
     for (const d of depRows) {
       if (d.planSummaryJson) {
@@ -585,8 +579,7 @@ export function registerTerraformRoutes(
       subnets: Array.from(subnets),
       nsgs: Array.from(nsgs),
       nics: Array.from(nics),
-      publicIps: Array.from(publicIps),
-      flociReachable: floci.reachable
+      publicIps: Array.from(publicIps)
     };
   });
 

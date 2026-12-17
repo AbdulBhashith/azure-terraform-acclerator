@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Cloud, ExternalLink, Eye, Lock, Play, Rocket, Terminal } from "lucide-react";
+import { CheckCircle2, Eye, Lock, Play, Rocket, Terminal } from "lucide-react";
 import type { HierarchyLevel, Level3WorkloadKind, RegionalZone } from "@tfai/shared";
 import { api } from "../api/client";
 
@@ -10,7 +10,6 @@ export function DeploymentsPage() {
   const gitQuery = useQuery({ queryKey: ["git-connections"], queryFn: api.listGitConnections });
   const depQuery = useQuery({ queryKey: ["deployments"], queryFn: api.listDeployments });
   const envQuery = useQuery({ queryKey: ["environments"], queryFn: api.listEnvironments });
-  const flociQuery = useQuery({ queryKey: ["floci-status"], queryFn: api.getFlociStatus });
 
   const adoConnections = (gitQuery.data?.connections ?? []).filter(
     (c) => c.provider === "azure_devops"
@@ -55,31 +54,6 @@ export function DeploymentsPage() {
     onError: (e: Error) => setBanner({ kind: "err", text: e.message })
   });
 
-  const flociDeployMutation = useMutation({
-    mutationFn: api.deployToFloci,
-    onSuccess: (res) => {
-      setBanner({
-        kind: "ok",
-        text: `Floci Local Pipeline '${res.pipelineName}' succeeded: provisioned RG '${res.resourceGroup.name}' & ${res.deployedResources.length} resource(s).`
-      });
-      setLogsView({
-        timeline: res.stageLogs.map((s, idx) => ({
-          id: String(idx + 1),
-          name: s.stageName,
-          state: "completed",
-          result: "succeeded"
-        })),
-        logs: res.stageLogs
-      });
-      void qc.invalidateQueries({ queryKey: ["deployments"] });
-      void qc.invalidateQueries({ queryKey: ["floci-status"] });
-      void qc.invalidateQueries({ queryKey: ["discovered-resources"] });
-    },
-    onError: (e: Error) => setBanner({ kind: "err", text: e.message })
-  });
-
-  const floci = flociQuery.data?.floci;
-
   const deployments = depQuery.data?.deployments ?? [];
 
   return (
@@ -109,46 +83,6 @@ export function DeploymentsPage() {
           <span>{banner.text}</span>
         </div>
       )}
-
-      <section className="surface-card p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Cloud className="h-5 w-5 text-[var(--accent-primary)]" aria-hidden="true" />
-            <div>
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                Local Floci Azure Emulator Testbed
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {floci?.reachable
-                  ? `Connected to ${floci.endpoint} (v${floci.version ?? "0.18.0"}) · ${floci.resourceGroups.length} Resource Group(s) live.`
-                  : "Floci container offline — start 'floci-az' on port 4577 to test local ARM & pipeline runs."}
-              </p>
-            </div>
-          </div>
-          {floci?.reachable && (
-            <a
-              href={floci.uiUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="btn-secondary text-xs"
-            >
-              Open Floci Explorer <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
-          )}
-        </div>
-        {floci?.reachable && floci.resourceGroups.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {floci.resourceGroups.map((rg) => (
-              <span
-                key={rg.name}
-                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-2.5 py-1 font-mono text-xs text-[var(--text-primary)]"
-              >
-                {rg.name} ({rg.location})
-              </span>
-            ))}
-          </div>
-        )}
-      </section>
 
       <section className="surface-card space-y-5 p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -325,26 +259,6 @@ export function DeploymentsPage() {
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
               {previewMutation.isPending ? "Generating YAML..." : "Preview Pipeline YAML"}
-            </button>
-            <button
-              type="button"
-              disabled={!floci?.reachable || flociDeployMutation.isPending}
-              onClick={() =>
-                flociDeployMutation.mutate({
-                  repositoryName,
-                  location: region === "americas" ? "eastus2" : region === "asia" ? "southeastasia" : "australiaeast",
-                  environment,
-                  application,
-                  catalogKey: "aks"
-                })
-              }
-              className="btn-secondary"
-              title="Run local pipeline validation and ARM Resource Group deployment in Floci container"
-            >
-              <Cloud className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
-              {flociDeployMutation.isPending
-                ? "Deploying to Floci..."
-                : "Test Pipeline on Local Floci"}
             </button>
             <button
               type="button"

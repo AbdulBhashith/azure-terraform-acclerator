@@ -59,10 +59,6 @@ export function resolveSharedModulesRepoUrl(conn?: {
     return "https://github.com/enterprise/azure-shared-avm-enterprise-modules";
   }
   const cleanBase = (conn.baseUrl || "").replace(/\/+$/, "");
-  if (conn.provider === "gitea") {
-    const host = cleanBase || "http://localhost:3000";
-    return `${host}/${conn.organization}/azure-shared-avm-enterprise-modules`;
-  }
   if (conn.provider === "azure_devops") {
     const host = cleanBase || "https://dev.azure.com";
     const proj = conn.project || "Platform";

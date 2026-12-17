@@ -83,7 +83,7 @@ export async function computeWorkflowProgress(db: AppDb): Promise<WorkflowProgre
       completedAt: setupCompleted ? row.updatedAt : null,
       summary: setupCompleted
         ? `Git connected & ${modRows.length} AVM modules initialized (subscription ${subscriptionConfigured ? "linked" : "optional/skipped"}).`
-        : "Connect GitHub / Azure DevOps / Gitea, optionally link Azure subscription, and initialize AVM module repositories."
+        : "Connect GitHub or Azure DevOps, optionally link Azure subscription, and initialize AVM module repositories."
     },
     {
       key: "level0",

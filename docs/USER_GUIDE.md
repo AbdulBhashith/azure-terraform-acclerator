@@ -9,7 +9,7 @@ Welcome! This step-by-step guide walks you through provisioning governed Azure i
 The platform follows a strict, sequential governance workflow:
 
 1. **User Sign In**
-2. **Connect Git (Azure DevOps / GitHub / Gitea) & Optional Azure Subscription**
+2. **Connect Git (Azure DevOps / GitHub) & Optional Azure Subscription**
 3. **Automatic AVM Module Repository Setup** (`azure-shared-avm-enterprise-modules` + `azure-shared-pipeline-templates`)
 4. **Level 0** – Initial Governance & Remote State Foundation (`azure-level0-bootstrap`)
 5. **Level 1** – Centralized Governance, Providers, Version Constraints & YAML Policies (`azure-level1-governance`)
@@ -30,7 +30,7 @@ The platform follows a strict, sequential governance workflow:
 
 1. Navigate to **Setup & AVM Modules** in the left sidebar.
 2. Under **Connect Git Provider**:
-   - Choose **GitHub**, **Azure DevOps**, or **Gitea (Local Docker Test)**.
+   - Choose **GitHub** or **Azure DevOps**.
    - Enter your organization/account (and Azure DevOps project if applicable) and authorize with repository read/write & PR permissions.
 3. Under **Azure Subscription (Optional)**:
    - Linking an Azure Subscription enables live `terraform apply` and Azure DevOps WIF pipelines.

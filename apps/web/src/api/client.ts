@@ -271,7 +271,6 @@ export const api = {
       nsgs: string[];
       nics: string[];
       publicIps: string[];
-      flociReachable: boolean;
     }>("/api/terraform/discovered-resources"),
   getLandingZoneHierarchy: () =>
     apiRequest<{
@@ -537,36 +536,5 @@ export const api = {
     apiRequest<{ progress: WorkflowProgressState }>("/api/workflow/reset", {
       method: "POST",
       body: JSON.stringify({})
-    }),
-  getFlociStatus: () =>
-    apiRequest<{
-      floci: {
-        reachable: boolean;
-        endpoint: string;
-        uiUrl: string;
-        version?: string;
-        services?: Record<string, string>;
-        resourceGroups: Array<{ id: string; name: string; location: string }>;
-      };
-    }>("/api/pipelines/floci/status"),
-  deployToFloci: (payload: {
-    changesetId?: string;
-    repositoryName?: string;
-    resourceGroupName?: string;
-    location?: string;
-    environment?: string;
-    catalogKey?: string;
-    application?: string;
-  }) =>
-    apiRequest<{
-      deploymentId: string;
-      pipelineName: string;
-      resourceGroup: { id: string; name: string; location: string };
-      deployedResources: Array<{ catalogKey: string; armId: string; statusCode: number }>;
-      stageLogs: Array<{ stageName: string; text: string }>;
-      flociUiUrl: string;
-    }>("/api/pipelines/floci/deploy", {
-      method: "POST",
-      body: JSON.stringify(payload)
     })
 };
