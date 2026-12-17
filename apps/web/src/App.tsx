@@ -6,10 +6,10 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { DeploymentsPage } from "./pages/DeploymentsPage";
 import { GitOperationsPage } from "./pages/GitOperationsPage";
 import { LandingZonesPage } from "./pages/LandingZonesPage";
+import { OnboardingPage } from "./pages/OnboardingPage";
 import { ResourceCatalogPage } from "./pages/ResourceCatalogPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { WorkloadsPage } from "./pages/WorkloadsPage";
-import { PhasePlaceholderPage } from "./pages/PhasePlaceholderPage";
 
 const queryClient = new QueryClient();
 
@@ -20,16 +20,7 @@ export function App() {
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<DashboardPage />} />
-            <Route
-              path="onboarding"
-              element={
-                <PhasePlaceholderPage
-                  title="Platform Onboarding & Level 0 Bootstrap"
-                  phase="Phase 8"
-                  description="Guided setup for Git connections, enterprise repository initialization, and two-stage Azure backend state bootstrap."
-                />
-              }
-            />
+            <Route path="onboarding" element={<OnboardingPage />} />
             <Route path="landing-zones" element={<LandingZonesPage />} />
             <Route path="catalog" element={<ResourceCatalogPage />} />
             <Route path="workloads" element={<WorkloadsPage />} />

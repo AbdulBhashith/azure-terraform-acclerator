@@ -14,6 +14,7 @@ import {
 import { registerAiLandingZoneRoutes } from "./routes/ai-lz.js";
 import { registerAuditRoutes } from "./routes/audit.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { registerBootstrapRoutes } from "./routes/bootstrap.js";
 import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerDashboardRoutes } from "./routes/dashboard.js";
 import { registerEnvironmentRoutes } from "./routes/environments.js";
@@ -68,6 +69,7 @@ export async function buildApp(config: AppConfig): Promise<BuiltApp> {
   registerLandingZoneRoutes(app, dbCtx.db, config);
   registerPipelineRoutes(app, dbCtx.db, config);
   registerAiLandingZoneRoutes(app, dbCtx.db, config);
+  registerBootstrapRoutes(app, dbCtx.db, config);
 
   return { app, dbCtx };
 }

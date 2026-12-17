@@ -1,6 +1,7 @@
 import type {
   AuditLogEntry,
   AvmModuleCatalogEntry,
+  AzureConnectionSummary,
   DashboardSummary,
   EnvironmentConfig,
   GenerateTerraformRequest,
@@ -338,5 +339,34 @@ export const api = {
       derivedNames: { repositoryName: string; stateKey: string; pipelineName: string };
       mergeResult: { mergedFiles: Record<string, string> };
       validation: { valid: boolean; terraformFmtOk: boolean };
-    }>("/api/ai-lz/traditional/preview", { method: "POST", body: JSON.stringify(payload) })
+    }>("/api/ai-lz/traditional/preview", { method: "POST", body: JSON.stringify(payload) }),
+  getAzureStatus: () =>
+    apiRequest<{
+      authenticated: boolean;
+      account: { id: string; name: string; tenantId: string } | null;
+      error?: string;
+      connections: AzureConnectionSummary[];
+    }>("/api/azure/status"),
+  registerAzureConnection: (payload: Record<string, unknown>) =>
+    apiRequest<{ connection: AzureConnectionSummary; liveAzureVerified: boolean }>(
+      "/api/azure/connections",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  listBootstrapRuns: () =>
+    apiRequest<{
+      runs: Array<{
+        id: string;
+        stage: string;
+        status: string;
+        startedAt: string;
+        logs: Array<{ stage: string; timestamp: string; message: string }>;
+      }>;
+    }>("/api/bootstrap/runs"),
+  startBootstrap: (payload: Record<string, unknown>) =>
+    apiRequest<{
+      runId: string;
+      status: string;
+      seededRepos: string[];
+      logs: Array<{ stage: string; timestamp: string; message: string }>;
+    }>("/api/bootstrap/start", { method: "POST", body: JSON.stringify(payload) })
 };
