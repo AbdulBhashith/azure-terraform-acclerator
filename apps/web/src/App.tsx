@@ -5,6 +5,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { GitOperationsPage } from "./pages/GitOperationsPage";
 import { ResourceCatalogPage } from "./pages/ResourceCatalogPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { WorkloadsPage } from "./pages/WorkloadsPage";
 import { PhasePlaceholderPage } from "./pages/PhasePlaceholderPage";
 
 const queryClient = new QueryClient();
@@ -37,16 +38,7 @@ export function App() {
               }
             />
             <Route path="catalog" element={<ResourceCatalogPage />} />
-            <Route
-              path="workloads"
-              element={
-                <PhasePlaceholderPage
-                  title="Workload Configuration & Incremental HCL Codegen"
-                  phase="Phase 4"
-                  description="Generate and safely merge Terraform resources into environment-specific folders with Monaco AST diff preview and terraform validate."
-                />
-              }
-            />
+            <Route path="workloads" element={<WorkloadsPage />} />
             <Route
               path="ai-landing-zone"
               element={

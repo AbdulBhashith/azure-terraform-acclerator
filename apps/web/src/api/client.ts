@@ -3,6 +3,7 @@ import type {
   AvmModuleCatalogEntry,
   DashboardSummary,
   EnvironmentConfig,
+  GenerateTerraformRequest,
   GitAuthMethod,
   GitBranchInfo,
   GitCommitSummary,
@@ -13,6 +14,7 @@ import type {
   GitProviderType,
   GitRepoInfo,
   GitTreeEntry,
+  TerraformGenerationPreview,
   ToolchainStatus,
   UserRole
 } from "@tfai/shared";
@@ -176,5 +178,33 @@ export const api = {
     const q = qs.toString();
     return apiRequest<{ modules: AvmModuleCatalogEntry[] }>(`/api/catalog/modules${q ? `?${q}` : ""}`);
   },
-  getCatalogPolicies: () => apiRequest<{ guardrails: Record<string, unknown> }>("/api/catalog/policies")
+  getCatalogPolicies: () => apiRequest<{ guardrails: Record<string, unknown> }>("/api/catalog/policies"),
+  previewTerraform: (
+    payload: GenerateTerraformRequest & {
+      organization?: string;
+      project?: string;
+      runTerraformValidate?: boolean;
+    }
+  ) =>
+    apiRequest<TerraformGenerationPreview>("/api/terraform/preview", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  commitChangeset: (
+    changesetId: string,
+    payload: {
+      gitConnectionId: string;
+      organization: string;
+      project?: string;
+      repositoryName: string;
+      baseBranch: string;
+      targetBranch?: string;
+      strategy: "pr" | "direct_dev";
+      prTitle?: string;
+    }
+  ) =>
+    apiRequest<{ commitSha: string; branch: string; pullRequest: unknown }>(
+      `/api/terraform/changesets/${changesetId}/commit`,
+      { method: "POST", body: JSON.stringify(payload) }
+    )
 };

@@ -12,6 +12,17 @@ import (
 	"github.com/hashicorp/hcl/v2/hclwrite"
 )
 
+func stripCommentTokens(tokens hclwrite.Tokens) hclwrite.Tokens {
+	out := make(hclwrite.Tokens, 0, len(tokens))
+	for _, tok := range tokens {
+		if tok.Type == hclsyntax.TokenComment {
+			continue
+		}
+		out = append(out, tok)
+	}
+	return out
+}
+
 type MergeRequest struct {
 	ExistingFiles    map[string]string `json:"existingFiles"`
 	ProposedFiles    map[string]string `json:"proposedFiles"`
@@ -52,6 +63,17 @@ func blockToBytes(block *hclwrite.Block) []byte {
 	f := hclwrite.NewEmptyFile()
 	f.Body().AppendBlock(block)
 	return bytes.TrimSpace(hclwrite.Format(f.Bytes()))
+}
+
+func blockToComparableHcl(block *hclwrite.Block) string {
+	stripped := stripCommentTokens(blockToBytesForCompare(block))
+	return normalizeHcl(stripped.Bytes())
+}
+
+func blockToBytesForCompare(block *hclwrite.Block) hclwrite.Tokens {
+	f := hclwrite.NewEmptyFile()
+	f.Body().AppendBlock(block)
+	return f.BuildTokens(nil)
 }
 
 func attrToString(name string, attr *hclwrite.Attribute) string {
@@ -216,8 +238,8 @@ func mergeTerraformBlock(
 			changed = true
 			continue
 		}
-		eNorm := normalizeHcl(blockToBytes(matching))
-		pNorm := normalizeHcl(blockToBytes(pNested))
+		eNorm := blockToComparableHcl(matching)
+		pNorm := blockToComparableHcl(pNested)
 		if eNorm == pNorm && strings.Join(matching.Labels(), ".") == strings.Join(pNested.Labels(), ".") {
 			res.SkippedDuplicateKeys = append(res.SkippedDuplicateKeys, nKey)
 			continue
@@ -232,8 +254,8 @@ func mergeTerraformBlock(
 			res.Conflicts = append(res.Conflicts, ConflictItem{
 				File:        filePath,
 				Key:         nKey,
-				ExistingHcl: eNorm,
-				ProposedHcl: pNorm,
+				ExistingHcl: string(blockToBytes(matching)),
+				ProposedHcl: string(blockToBytes(pNested)),
 			})
 		}
 	}
@@ -463,8 +485,8 @@ func Merge(req MergeRequest) MergeResponse {
 				continue
 			}
 
-			eNorm := normalizeHcl(blockToBytes(eb))
-			pNorm := normalizeHcl(blockToBytes(pb))
+			eNorm := blockToComparableHcl(eb)
+			pNorm := blockToComparableHcl(pb)
 			if eNorm == pNorm {
 				res.SkippedDuplicateKeys = append(res.SkippedDuplicateKeys, key)
 				continue
@@ -481,8 +503,8 @@ func Merge(req MergeRequest) MergeResponse {
 				res.Conflicts = append(res.Conflicts, ConflictItem{
 					File:        filePath,
 					Key:         key,
-					ExistingHcl: eNorm,
-					ProposedHcl: pNorm,
+					ExistingHcl: string(blockToBytes(eb)),
+					ProposedHcl: string(blockToBytes(pb)),
 				})
 			}
 		}

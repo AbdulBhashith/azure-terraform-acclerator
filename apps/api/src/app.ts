@@ -19,6 +19,7 @@ import { registerEnvironmentRoutes } from "./routes/environments.js";
 import { registerGitRoutes } from "./routes/git.js";
 import { registerNamingRoutes } from "./routes/naming.js";
 import { registerSystemRoutes } from "./routes/system.js";
+import { registerTerraformRoutes } from "./routes/terraform.js";
 
 export interface BuiltApp {
   app: FastifyInstance;
@@ -60,6 +61,7 @@ export async function buildApp(config: AppConfig): Promise<BuiltApp> {
   registerNamingRoutes(app);
   registerGitRoutes(app, dbCtx.db, config);
   registerCatalogRoutes(app, dbCtx.db);
+  registerTerraformRoutes(app, dbCtx.db, config);
 
   return { app, dbCtx };
 }
