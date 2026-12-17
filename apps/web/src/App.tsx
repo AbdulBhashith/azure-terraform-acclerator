@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Layout } from "./components/Layout";
 import { DashboardPage } from "./pages/DashboardPage";
+import { GitOperationsPage } from "./pages/GitOperationsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { PhasePlaceholderPage } from "./pages/PhasePlaceholderPage";
 
@@ -64,16 +65,7 @@ export function App() {
                 />
               }
             />
-            <Route
-              path="git"
-              element={
-                <PhasePlaceholderPage
-                  title="Git Operations & Pull Requests"
-                  phase="Phase 2"
-                  description="Connect GitHub or Azure DevOps Repos, manage branches, push validated Terraform changes, and track Pull Requests."
-                />
-              }
-            />
+            <Route path="git" element={<GitOperationsPage />} />
             <Route
               path="deployments"
               element={

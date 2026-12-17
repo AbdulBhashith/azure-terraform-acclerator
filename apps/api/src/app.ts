@@ -14,6 +14,7 @@ import { registerAuditRoutes } from "./routes/audit.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerDashboardRoutes } from "./routes/dashboard.js";
 import { registerEnvironmentRoutes } from "./routes/environments.js";
+import { registerGitRoutes } from "./routes/git.js";
 import { registerNamingRoutes } from "./routes/naming.js";
 import { registerSystemRoutes } from "./routes/system.js";
 
@@ -54,6 +55,7 @@ export async function buildApp(config: AppConfig): Promise<BuiltApp> {
   registerEnvironmentRoutes(app, dbCtx.db);
   registerAuditRoutes(app, dbCtx.db);
   registerNamingRoutes(app);
+  registerGitRoutes(app, dbCtx.db, config);
 
   return { app, dbCtx };
 }

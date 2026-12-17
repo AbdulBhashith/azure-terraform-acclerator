@@ -2,9 +2,33 @@ import type {
   AuditLogEntry,
   DashboardSummary,
   EnvironmentConfig,
+  GitAuthMethod,
+  GitBranchInfo,
+  GitCommitSummary,
+  GitConnectionSummary,
+  GitConnectionValidationResult,
+  GitOrgInfo,
+  GitProjectInfo,
+  GitProviderType,
+  GitRepoInfo,
+  GitTreeEntry,
   ToolchainStatus,
   UserRole
 } from "@tfai/shared";
+
+export interface PullRequestRecord {
+  id: string;
+  changesetId: string;
+  repositoryId: string;
+  providerPrId: string;
+  prNumber: number;
+  title: string;
+  sourceBranch: string;
+  targetBranch: string;
+  prUrl: string;
+  status: string;
+  lastSyncedAt: string;
+}
 
 export interface SessionInfo {
   authenticated: boolean;
@@ -58,5 +82,90 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ requiresApproval })
     }),
-  listAuditLogs: () => apiRequest<{ logs: AuditLogEntry[] }>("/api/audit-logs")
+  listAuditLogs: () => apiRequest<{ logs: AuditLogEntry[] }>("/api/audit-logs"),
+  listGitConnections: () => apiRequest<{ connections: GitConnectionSummary[] }>("/api/git/connections"),
+  startGitOAuth: (provider: GitProviderType, org?: string) =>
+    apiRequest<{ authorizeUrl: string }>(
+      `/api/git/oauth/${provider}/start${org ? `?org=${encodeURIComponent(org)}` : ""}`
+    ),
+  connectGit: (payload: {
+    provider: GitProviderType;
+    authMethod: GitAuthMethod;
+    organization: string;
+    project?: string;
+    baseUrl?: string;
+    token: string;
+  }) =>
+    apiRequest<{ connection: GitConnectionSummary; validation: GitConnectionValidationResult }>(
+      "/api/git/connections",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  validateGitConnection: (id: string) =>
+    apiRequest<{ validation: GitConnectionValidationResult }>(`/api/git/connections/${id}/validate`, {
+      method: "POST"
+    }),
+  deleteGitConnection: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/git/connections/${id}`, { method: "DELETE" }),
+  listGitOrgs: (id: string) => apiRequest<{ organizations: GitOrgInfo[] }>(`/api/git/connections/${id}/orgs`),
+  listGitProjects: (id: string, org: string) =>
+    apiRequest<{ projects: GitProjectInfo[] }>(
+      `/api/git/connections/${id}/projects?org=${encodeURIComponent(org)}`
+    ),
+  listGitRepos: (id: string, org: string, project?: string) =>
+    apiRequest<{ repositories: GitRepoInfo[] }>(
+      `/api/git/connections/${id}/repos?org=${encodeURIComponent(org)}${
+        project ? `&project=${encodeURIComponent(project)}` : ""
+      }`
+    ),
+  createGitRepo: (
+    id: string,
+    payload: {
+      organization: string;
+      project?: string;
+      name: string;
+      description?: string;
+      enforceEnterpriseNaming?: boolean;
+      hierarchyLevel?: string;
+      region?: string;
+    }
+  ) =>
+    apiRequest<{ repository: GitRepoInfo }>(`/api/git/connections/${id}/repos`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  listGitBranches: (id: string, repo: string, org: string, project?: string) =>
+    apiRequest<{ branches: GitBranchInfo[] }>(
+      `/api/git/connections/${id}/repos/${encodeURIComponent(repo)}/branches?org=${encodeURIComponent(
+        org
+      )}${project ? `&project=${encodeURIComponent(project)}` : ""}`
+    ),
+  getGitTree: (id: string, repo: string, branch: string, org: string, project?: string) =>
+    apiRequest<{ entries: GitTreeEntry[] }>(
+      `/api/git/connections/${id}/repos/${encodeURIComponent(repo)}/tree?branch=${encodeURIComponent(
+        branch
+      )}&org=${encodeURIComponent(org)}${project ? `&project=${encodeURIComponent(project)}` : ""}`
+    ),
+  getGitCommits: (id: string, repo: string, branch: string, org: string, project?: string) =>
+    apiRequest<{ commits: GitCommitSummary[] }>(
+      `/api/git/connections/${id}/repos/${encodeURIComponent(
+        repo
+      )}/commits?branch=${encodeURIComponent(branch)}&org=${encodeURIComponent(org)}${
+        project ? `&project=${encodeURIComponent(project)}` : ""
+      }`
+    ),
+  createGitBranch: (
+    id: string,
+    repo: string,
+    payload: { organization: string; project?: string; fromBranch: string; newBranch: string }
+  ) =>
+    apiRequest<{ branch: GitBranchInfo }>(
+      `/api/git/connections/${id}/repos/${encodeURIComponent(repo)}/branches`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  listPullRequests: () => apiRequest<{ pullRequests: PullRequestRecord[] }>("/api/git/pull-requests"),
+  syncPullRequest: (id: string, payload: { connectionId: string; organization: string; project?: string; repository: string }) =>
+    apiRequest<{ pullRequest: PullRequestRecord }>(`/api/git/pull-requests/${id}/sync`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    })
 };
