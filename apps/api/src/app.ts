@@ -17,6 +17,7 @@ import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerDashboardRoutes } from "./routes/dashboard.js";
 import { registerEnvironmentRoutes } from "./routes/environments.js";
 import { registerGitRoutes } from "./routes/git.js";
+import { registerLandingZoneRoutes } from "./routes/landing-zones.js";
 import { registerNamingRoutes } from "./routes/naming.js";
 import { registerSystemRoutes } from "./routes/system.js";
 import { registerTerraformRoutes } from "./routes/terraform.js";
@@ -62,6 +63,7 @@ export async function buildApp(config: AppConfig): Promise<BuiltApp> {
   registerGitRoutes(app, dbCtx.db, config);
   registerCatalogRoutes(app, dbCtx.db);
   registerTerraformRoutes(app, dbCtx.db, config);
+  registerLandingZoneRoutes(app, dbCtx.db, config);
 
   return { app, dbCtx };
 }

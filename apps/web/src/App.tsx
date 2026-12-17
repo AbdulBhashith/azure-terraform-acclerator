@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Layout } from "./components/Layout";
 import { DashboardPage } from "./pages/DashboardPage";
 import { GitOperationsPage } from "./pages/GitOperationsPage";
+import { LandingZonesPage } from "./pages/LandingZonesPage";
 import { ResourceCatalogPage } from "./pages/ResourceCatalogPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { WorkloadsPage } from "./pages/WorkloadsPage";
@@ -27,16 +28,7 @@ export function App() {
                 />
               }
             />
-            <Route
-              path="landing-zones"
-              element={
-                <PhasePlaceholderPage
-                  title="Enterprise Landing Zone Hierarchy (L0–L3)"
-                  phase="Phase 5"
-                  description="Navigate Level 0 Foundation, Level 1 Governance & AI Policies, Level 2 Regional Hub Networking, and Level 3 Workload Landing Zones."
-                />
-              }
-            />
+            <Route path="landing-zones" element={<LandingZonesPage />} />
             <Route path="catalog" element={<ResourceCatalogPage />} />
             <Route path="workloads" element={<WorkloadsPage />} />
             <Route

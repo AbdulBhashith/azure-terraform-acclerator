@@ -206,5 +206,48 @@ export const api = {
     apiRequest<{ commitSha: string; branch: string; pullRequest: unknown }>(
       `/api/terraform/changesets/${changesetId}/commit`,
       { method: "POST", body: JSON.stringify(payload) }
+    ),
+  getLandingZoneHierarchy: () =>
+    apiRequest<{
+      blueprints: Array<{
+        key: string;
+        hierarchyLevel: string;
+        repoName: string;
+        region: string;
+        pipelineName: string;
+        variableGroupName: string | null;
+        stateKey: string | null;
+        purpose: string;
+        initialized: boolean;
+      }>;
+      repositories: Array<{
+        id: string;
+        repoName: string;
+        hierarchyLevel: string;
+        region: string;
+        pipelineName: string | null;
+      }>;
+      workloads: Array<{
+        id: string;
+        name: string;
+        workloadType: string;
+        region: string;
+        architecturePattern: string;
+        environments: Array<{
+          id: string;
+          environmentCode: string;
+          variableGroupName: string;
+          stateKey: string;
+        }>;
+      }>;
+    }>("/api/landing-zones/hierarchy"),
+  provisionBlueprintRepo: (payload: {
+    gitConnectionId: string;
+    blueprintKey: string;
+    createPullRequest?: boolean;
+  }) =>
+    apiRequest<{ repository: GitRepoInfo; changedFilesCount: number }>(
+      "/api/landing-zones/repositories/provision",
+      { method: "POST", body: JSON.stringify(payload) }
     )
 };
