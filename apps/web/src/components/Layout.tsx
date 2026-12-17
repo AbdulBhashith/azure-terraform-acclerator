@@ -91,7 +91,7 @@ export function Layout() {
 
   useEffect(() => {
     const title = ROUTE_TITLES[location.pathname] ?? "Console";
-    document.title = `${title} | TFAI Console`;
+    document.title = `${title} | InfraFlow`;
   }, [location.pathname]);
 
   useEffect(() => {
@@ -217,7 +217,7 @@ export function Layout() {
                   className="font-display truncate text-sm font-bold tracking-tight"
                   style={{ color: "var(--text-primary)" }}
                 >
-                  TFAI Platform
+                  InfraFlow
                 </div>
                 <div className="truncate text-[11px]" style={{ color: "var(--text-muted)" }}>
                   Azure CAF · AVM · AI LZ

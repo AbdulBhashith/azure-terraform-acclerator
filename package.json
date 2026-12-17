@@ -1,5 +1,5 @@
 {
-  "name": "tfai-platform",
+  "name": "infraflow",
   "version": "0.1.0",
   "private": true,
   "description": "Enterprise Azure Terraform Automation Platform (CAF Landing Zones, AVM & AI Landing Zones)",

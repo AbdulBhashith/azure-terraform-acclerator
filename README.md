@@ -1,4 +1,4 @@
-# Azure Terraform Accelerator (`azure-terraform-acclerator`)
+# InfraFlow (`azure-terraform-acclerator`)
 
 An enterprise self-service platform for generating, validating, merging, and deploying Azure infrastructure using **Microsoft Azure Verified Modules (AVM)**, **Azure Cloud Adoption Framework (CAF) Landing Zones**, **Azure AI Landing Zones**, **GitHub**, and **Azure DevOps Repos & Pipelines**.
 

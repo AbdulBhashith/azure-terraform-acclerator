@@ -20,7 +20,7 @@ The platform follows a strict, sequential governance workflow:
 
 ## Step 1: Sign In
 
-1. Open the TFAI Console in your browser.
+1. Open the InfraFlow Console in your browser.
 2. Enter your work email, display name, and workspace role (`Platform Administrator`, `Platform Engineer`, or `Workload Developer`).
 3. Click **Sign In & Continue to Setup**.
 

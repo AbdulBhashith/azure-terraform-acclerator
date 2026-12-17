@@ -85,7 +85,7 @@ export function LoginPage() {
                 </div>
                 <div>
                   <div className="font-display text-sm font-bold tracking-tight">
-                    TFAI Platform
+                    InfraFlow
                   </div>
                   <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                     Azure CAF · AVM · AI Landing Zone
