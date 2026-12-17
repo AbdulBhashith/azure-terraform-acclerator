@@ -91,6 +91,7 @@ export function OnboardingPage() {
     ...GATEWAY_KEYS
   ]);
   const [createPullRequests, setCreatePullRequests] = useState(false);
+  const [consentMirrorAllAvm, setConsentMirrorAllAvm] = useState(true);
   const [batchResults, setBatchResults] = useState<BatchRepoResult[] | null>(null);
 
   const [tenantId, setTenantId] = useState("");
@@ -850,6 +851,33 @@ export function OnboardingPage() {
                   </div>
                 </div>
 
+                {/* Explicit AVM Full-Mirror User Consent */}
+                <label className="surface-inset flex cursor-pointer items-start gap-3 p-3.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={consentMirrorAllAvm}
+                    onChange={(e) => setConsentMirrorAllAvm(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                  />
+                  <div>
+                    <div className="font-semibold text-[var(--text-primary)]">
+                      Accept mirroring all official Microsoft AVM modules (Resources, Patterns &amp;
+                      Utilities)
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      Populates{" "}
+                      <code className="font-mono">azure-shared-avm-enterprise-modules</code> under{" "}
+                      <code className="font-mono">resources/</code>,{" "}
+                      <code className="font-mono">patterns/</code>,{" "}
+                      <code className="font-mono">utilities/</code>, and{" "}
+                      <code className="font-mono">stacks/</code>. Levels 0, 1, 2, AI Gateway, and
+                      Level 3 repos stay configuration-only (
+                      <code className="font-mono">.tfvars</code> + Level 1 YAML governance policies
+                      &amp; RBAC + per-repo pipeline).
+                    </p>
+                  </div>
+                </label>
+
                 {/* Blueprint Checklist Grid */}
                 <div className="grid gap-2.5 md:grid-cols-2">
                   {blueprints.map((bp) => {
@@ -923,7 +951,8 @@ export function OnboardingPage() {
                           blueprintKeys: selectedBlueprints,
                           organization: activeGitConn.organization,
                           project: activeGitConn.project ?? undefined,
-                          createPullRequest: createPullRequests
+                          createPullRequest: createPullRequests,
+                          consentMirrorAllAvm
                         })
                       }
                       className="btn-primary"

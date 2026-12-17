@@ -50,7 +50,8 @@ describe("Phase 7 AI Landing Zone Integration (Scenarios 8, 9, 10)", () => {
     expect(json.derivedNames.stateKey).toBe("platform/ai-gateway/asia/prd/infrastructure.tfstate");
     expect(json.validation.hclSyntaxValid).toBe(true);
     expect(json.validation.terraformFmtOk).toBe(true);
-    expect(json.mergeResult.mergedFiles["terraform/gateway-policies.tf"]).toContain(
+    expect(Object.keys(json.mergeResult.mergedFiles).some((k) => k.endsWith(".tf"))).toBe(false);
+    expect(json.referencedModuleFiles["gateway_policies.tf"]).toContain(
       "azure-openai-token-limit"
     );
   });
@@ -113,10 +114,11 @@ describe("Phase 7 AI Landing Zone Integration (Scenarios 8, 9, 10)", () => {
     const json = okRes.json();
     expect(json.derivedNames.repositoryName).toBe("azure-level3-ai-agent-terasmus-asia");
     expect(json.validation.terraformFmtOk).toBe(true);
-    expect(json.mergeResult.mergedFiles["terraform/main.tf"]).toContain(
+    expect(Object.keys(json.mergeResult.mergedFiles).some((k) => k.endsWith(".tf"))).toBe(false);
+    expect(json.referencedModuleFiles["agent_landing_zone.tf"]).toContain(
       "azure-platform-ai-gateway-asia"
     );
-    expect(json.mergeResult.mergedFiles["terraform/main.tf"]).toContain(
+    expect(json.referencedModuleFiles["agent_landing_zone.tf"]).toContain(
       'module "agent_container_app"'
     );
   });
@@ -145,8 +147,9 @@ describe("Phase 7 AI Landing Zone Integration (Scenarios 8, 9, 10)", () => {
     expect(json.derivedNames.repositoryName).toBe("azure-level3-ai-ml-forecasting-asia");
     expect(json.derivedNames.stateKey).toBe("level3/ai-ml/forecasting/asia/dev/infrastructure.tfstate");
     expect(json.validation.terraformFmtOk).toBe(true);
-    expect(json.mergeResult.mergedFiles["terraform/main.tf"]).toContain('module "azure_ml"');
-    expect(json.mergeResult.mergedFiles["terraform/main.tf"]).not.toContain(
+    expect(Object.keys(json.mergeResult.mergedFiles).some((k) => k.endsWith(".tf"))).toBe(false);
+    expect(json.referencedModuleFiles["traditional_ai_workload.tf"]).toContain('module "azure_ml"');
+    expect(json.referencedModuleFiles["traditional_ai_workload.tf"]).not.toContain(
       'module "agent_container_app"'
     );
   });

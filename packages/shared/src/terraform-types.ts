@@ -56,6 +56,8 @@ export interface TerraformGenerationPreview {
   pullRequestTitle: string;
   mergeResult: HclMergeResult;
   existingFiles: Record<string, string>;
+  referencedModuleSource?: string;
+  referencedModuleFiles?: Record<string, string>;
   validation: ValidationReport;
   inspectionBefore: HclInspectionResult;
 }

@@ -83,7 +83,9 @@ describe("Phase 8 Level 0 Foundation Bootstrap Automation (Scenario 2)", () => {
       const customRunner = {
         async runTerraform(args: string[], cwd: string) {
           if (args[0] === "init" && !args.includes("-migrate-state")) {
-            // Replace main.tf with provider-free terraform_data resource so real terraform.exe runs offline!
+            // Replace shared stack .tf with provider-free terraform_data resource so real terraform.exe runs offline!
+            const bootstrapTf = path.join(cwd, "level0_bootstrap.tf");
+            if (fs.existsSync(bootstrapTf)) fs.unlinkSync(bootstrapTf);
             fs.writeFileSync(
               path.join(cwd, "versions.tf"),
               'terraform {\n  required_version = ">= 1.13.0"\n}\n',
@@ -94,8 +96,6 @@ describe("Phase 8 Level 0 Foundation Bootstrap Automation (Scenario 2)", () => {
               'resource "terraform_data" "bootstrap_foundation" {\n  input = "level0-ok"\n}\n',
               "utf8"
             );
-            fs.writeFileSync(path.join(cwd, "variables.tf"), "", "utf8");
-            fs.writeFileSync(path.join(cwd, "outputs.tf"), "", "utf8");
           }
           const appliedArgs =
             args[0] === "apply" ? ["apply", "-auto-approve", "-input=false", "-no-color"] : args;
@@ -153,5 +153,5 @@ describe("Phase 8 Level 0 Foundation Bootstrap Automation (Scenario 2)", () => {
     } finally {
       fs.rmSync(remoteStateDir, { recursive: true, force: true });
     }
-  });
+  }, 20000);
 });

@@ -13,6 +13,7 @@ import type { AppDb } from "../db/database.js";
 import {
   environments,
   generatedChangesets,
+  gitConnections,
   landingZoneRepositories,
   pullRequests
 } from "../db/schema.js";
@@ -20,8 +21,11 @@ import { getCatalogModuleByKey } from "../services/catalog/catalog-service.js";
 import { resolveGitAdapter } from "../services/git/factory.js";
 import { recordAuditLog } from "../services/security/audit.js";
 import { requireRole, type AuthSession } from "../services/security/rbac.js";
-import { synthesizeTerraformBundle } from "../services/terraform/generator.js";
-import { inspectHclFiles, mergeHclFiles } from "../services/terraform/hcl-bridge.js";
+import {
+  resolveSharedModulesRepoUrl,
+  synthesizeTerraformBundle
+} from "../services/terraform/generator.js";
+import { formatHclRecord, inspectHclFiles, mergeHclFiles } from "../services/terraform/hcl-bridge.js";
 import { validateTerraformWorkspace } from "../services/terraform/validator.js";
 
 const previewSchema = z.object({
@@ -94,6 +98,28 @@ export function registerTerraformRoutes(
 
       let existingFiles: Record<string, string> = { ...(input.existingFiles ?? {}) };
       let repoId = input.repositoryName ?? "local-preview";
+      let sharedModulesRepoUrl: string | undefined;
+      let adoProject: string | undefined;
+
+      const lookupConn = input.gitConnectionId
+        ? await db
+            .select()
+            .from(gitConnections)
+            .where(eq(gitConnections.id, input.gitConnectionId))
+            .get()
+        : await db.select().from(gitConnections).get();
+      if (lookupConn) {
+        sharedModulesRepoUrl = resolveSharedModulesRepoUrl({
+          provider: lookupConn.provider,
+          organization: input.organization || lookupConn.organization,
+          project: input.project ?? lookupConn.project,
+          baseUrl: lookupConn.baseUrl
+        });
+        adoProject =
+          lookupConn.provider === "azure_devops"
+            ? input.project ?? lookupConn.project ?? undefined
+            : undefined;
+      }
 
       if (input.gitConnectionId && input.repositoryName && Object.keys(existingFiles).length === 0) {
         const { adapter, connection } = await resolveGitAdapter(db, config, input.gitConnectionId);
@@ -144,12 +170,18 @@ export function registerTerraformRoutes(
       const inspectionBefore = await inspectHclFiles(existingFiles, config.HCL_ENGINE_BIN);
       let synthesized;
       try {
-        synthesized = synthesizeTerraformBundle(mod, genReq);
+        synthesized = synthesizeTerraformBundle(mod, genReq, {
+          sharedModulesRepoUrl,
+          adoProject
+        });
       } catch (err) {
         return reply.code(400).send({ error: (err as Error).message });
       }
       if (existingFiles["README.md"] !== undefined) {
         delete synthesized.files["README.md"];
+      }
+      if (existingFiles["pipelines/azure-pipelines.yml"] !== undefined) {
+        delete synthesized.files["pipelines/azure-pipelines.yml"];
       }
 
       const mergeResult = await mergeHclFiles(
@@ -162,8 +194,14 @@ export function registerTerraformRoutes(
         config.HCL_ENGINE_BIN
       );
 
+      const formattedReferencedFiles = await formatHclRecord(
+        synthesized.referencedModuleFiles,
+        config.HCL_ENGINE_BIN
+      );
+
       const validation = await validateTerraformWorkspace({
         files: mergeResult.mergedFiles,
+        referencedModuleFiles: formattedReferencedFiles,
         region: input.region,
         azureLocation: input.azureLocation,
         environment: input.environment.toLowerCase(),
@@ -252,6 +290,8 @@ export function registerTerraformRoutes(
         pullRequestTitle,
         mergeResult,
         existingFiles,
+        referencedModuleSource: synthesized.referencedModuleSource,
+        referencedModuleFiles: formattedReferencedFiles,
         validation,
         inspectionBefore
       };

@@ -77,3 +77,15 @@ export async function mergeHclFiles(
 ): Promise<HclMergeResult> {
   return await runHclEngine<HclMergeResult>("merge", params, binaryPath);
 }
+
+export async function formatHclRecord(
+  files: Record<string, string>,
+  binaryPath?: string
+): Promise<Record<string, string>> {
+  if (Object.keys(files).length === 0) return {};
+  const res = await mergeHclFiles(
+    { existingFiles: {}, proposedFiles: files, resolutionMode: "safe_merge" },
+    binaryPath
+  );
+  return res.mergedFiles;
+}

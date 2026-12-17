@@ -11,6 +11,7 @@ import { bootstrapRuns } from "../../db/schema.js";
 import { inspectActiveAzureSession } from "../azure/azure-cli-service.js";
 import {
   buildBlueprintFiles,
+  buildSharedLevelStackFiles,
   provisionBlueprintRepository
 } from "../landing-zone/hierarchy-service.js";
 
@@ -96,7 +97,7 @@ export async function runLevel0Bootstrap(
 
   const runner = customRunner ?? defaultTerraformRunner(config.TERRAFORM_BIN);
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tfai-l0-bootstrap-"));
-  const tfDir = path.join(tempDir, "terraform");
+  const tfDir = path.join(tempDir, "stacks", "level0");
   const tempStatePath = path.join(tfDir, "bootstrap-temp.tfstate");
 
   try {
@@ -115,16 +116,22 @@ export async function runLevel0Bootstrap(
       }
     }
 
-    // Write Level 0 Terraform files cleanly in temp dir (never inside Git workspace)
+    // Write Level 0 .tfvars (from level0 repo) + Level 0 .tf stack (from shared-avm repo) in temp dir
     const blueprintFiles = buildBlueprintFiles({
       blueprintKey: "level0",
       region: "global",
       storageAccountName: req.storageAccountName,
       federatedSubject: req.federatedSubject
     });
+    const stackFiles = buildSharedLevelStackFiles("level0");
 
     for (const [relPath, content] of Object.entries(blueprintFiles)) {
       const fullPath = path.join(tempDir, relPath);
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+      fs.writeFileSync(fullPath, content, "utf8");
+    }
+    for (const [relPath, content] of Object.entries(stackFiles)) {
+      const fullPath = path.join(tfDir, relPath);
       fs.mkdirSync(path.dirname(fullPath), { recursive: true });
       fs.writeFileSync(fullPath, content, "utf8");
     }
@@ -157,7 +164,7 @@ export async function runLevel0Bootstrap(
           "apply",
           "-auto-approve",
           "-input=false",
-          "-var-file=../environments/global/terraform.tfvars",
+          "-var-file=../../environments/global/level0_bootstrap.tfvars",
           "-no-color"
         ],
         tfDir

@@ -16,6 +16,7 @@ import {
 import {
   deriveAllEnterpriseNames,
   REGION_AZURE_LOCATIONS,
+  resolveResourceFileBase,
   type HierarchyLevel,
   type Level3WorkloadKind,
   type RegionalZone,
@@ -54,6 +55,7 @@ export function WorkloadsPage() {
   }, [searchParams]);
 
   const [viewMode, setViewMode] = useState<StudioViewMode>("split");
+  const [selectedModuleType, setSelectedModuleType] = useState<"all" | "resource" | "pattern" | "utility">("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [resourceSearch, setResourceSearch] = useState("");
 
@@ -87,6 +89,8 @@ export function WorkloadsPage() {
   const filteredModules = useMemo(
     () =>
       modules.filter((m) => {
+        const typeOk =
+          selectedModuleType === "all" || (m.moduleType ?? "resource") === selectedModuleType;
         const catOk = selectedCategory === "All" || m.category === selectedCategory;
         const q = resourceSearch.trim().toLowerCase();
         const qOk =
@@ -94,9 +98,9 @@ export function WorkloadsPage() {
           m.resourceName.toLowerCase().includes(q) ||
           m.catalogKey.toLowerCase().includes(q) ||
           m.avmSource.toLowerCase().includes(q);
-        return catOk && qOk;
+        return typeOk && catOk && qOk;
       }),
-    [modules, selectedCategory, resourceSearch]
+    [modules, selectedModuleType, selectedCategory, resourceSearch]
   );
 
   const selectedMod = modules.find((m) => m.catalogKey === catalogKey) ?? modules[0];
@@ -320,7 +324,23 @@ export function WorkloadsPage() {
       {/* Top Resource & Scope Strip */}
       <section className="surface-card p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-0.5 text-[11px]">
+              {(["all", "resource", "pattern", "utility"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setSelectedModuleType(t)}
+                  className={`rounded-md px-2 py-1 font-medium capitalize transition ${
+                    selectedModuleType === t
+                      ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-xs"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {t === "all" ? `All (${modules.length})` : `${t}s`}
+                </button>
+              ))}
+            </div>
             {categories.map((cat) => (
               <button
                 key={cat}
@@ -794,9 +814,16 @@ export function WorkloadsPage() {
                 </h2>
                 <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-[var(--text-secondary)]">
                   Pick a resource above and click <strong>Generate &amp; Preview Code</strong>. Only{" "}
-                  <code className="font-mono">environments/{environment}/terraform.tfvars</code> is
-                  added — sibling environments and custom HCL blocks stay untouched via our Go{" "}
-                  <code className="font-mono">hclwrite</code> AST engine.
+                  <code className="font-mono">
+                    environments/{environment}/
+                    {selectedMod
+                      ? resolveResourceFileBase(selectedMod.catalogKey, selectedMod.tfFileBase)
+                      : "resource"}
+                    .tfvars
+                  </code>{" "}
+                  is added to your target repo (referencing{" "}
+                  <code className="font-mono">azure-shared-avm-enterprise-modules</code>) — zero{" "}
+                  <code className="font-mono">.tf</code> files in Level 0–3.
                 </p>
                 <button
                   type="button"

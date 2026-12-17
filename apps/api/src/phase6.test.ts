@@ -332,8 +332,9 @@ describe("Phase 6 Azure DevOps Pipelines & Full End-to-End MVP Workflow", () => 
     const aksJson = aksPreview.json();
     expect(aksJson.validation.valid).toBe(true);
     expect(Object.keys(aksJson.mergeResult.mergedFiles)).toContain("pipelines/azure-pipelines.yml");
-    expect(Object.keys(aksJson.mergeResult.mergedFiles)).toContain("environments/dev/terraform.tfvars");
-    expect(Object.keys(aksJson.mergeResult.mergedFiles)).not.toContain("environments/prd/terraform.tfvars");
+    expect(Object.keys(aksJson.mergeResult.mergedFiles)).toContain("environments/dev/aks.tfvars");
+    expect(Object.keys(aksJson.mergeResult.mergedFiles).some((k) => k.endsWith(".tf"))).toBe(false);
+    expect(Object.keys(aksJson.mergeResult.mergedFiles)).not.toContain("environments/prd/aks.tfvars");
 
     // 4. Commit AKS on feature branch & open PR
     const commitAks = await built.app.inject({
@@ -376,8 +377,8 @@ describe("Phase 6 Azure DevOps Pipelines & Full End-to-End MVP Workflow", () => 
     expect(kvPreview.statusCode).toBe(200);
     const kvJson = kvPreview.json();
     expect(kvJson.mergeResult.status).toBe("merged");
-    expect(kvJson.mergeResult.mergedFiles["terraform/main.tf"]).toContain('module "aks"');
-    expect(kvJson.mergeResult.mergedFiles["terraform/main.tf"]).toContain('module "key_vault"');
+    expect(kvJson.mergeResult.mergedFiles["environments/dev/aks.tfvars"]).toContain("aks_kubernetes_version");
+    expect(kvJson.mergeResult.mergedFiles["environments/dev/key_vault.tfvars"]).toContain("key_vault_sku_name");
 
     // 6. Scenario 7: Enforce PRD approval lock & trigger deployment pipeline for env: prd
     const bypassAttempt = await built.app.inject({

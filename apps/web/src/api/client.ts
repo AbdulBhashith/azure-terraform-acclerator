@@ -191,6 +191,14 @@ export const api = {
     return apiRequest<{ modules: AvmModuleCatalogEntry[] }>(`/api/catalog/modules${q ? `?${q}` : ""}`);
   },
   getCatalogPolicies: () => apiRequest<{ guardrails: Record<string, unknown> }>("/api/catalog/policies"),
+  syncOfficialAvmCatalog: (payload: { consentAccepted: boolean; refreshFromUpstream?: boolean }) =>
+    apiRequest<{
+      syncedCount: number;
+      resourcesCount: number;
+      patternsCount: number;
+      utilitiesCount: number;
+      source: string;
+    }>("/api/avm/sync", { method: "POST", body: JSON.stringify(payload) }),
   previewTerraform: (
     payload: GenerateTerraformRequest & {
       organization?: string;
@@ -272,6 +280,7 @@ export const api = {
     createPullRequest?: boolean;
     storageAccountName?: string;
     federatedSubject?: string;
+    consentMirrorAllAvm?: boolean;
   }) =>
     apiRequest<{
       results: Array<{

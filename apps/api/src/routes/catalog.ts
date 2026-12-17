@@ -7,6 +7,7 @@ import {
   registerCatalogModule,
   syncCatalogFromDisk
 } from "../services/catalog/catalog-service.js";
+import { syncOfficialAvmToDatabase } from "../services/avm/avm-sync-service.js";
 import { recordAuditLog } from "../services/security/audit.js";
 import { requireRole, type AuthSession } from "../services/security/rbac.js";
 
@@ -57,6 +58,37 @@ export function registerCatalogRoutes(app: FastifyInstance, db: AppDb): void {
     async () => {
       const count = await syncCatalogFromDisk(db);
       return { syncedCount: count };
+    }
+  );
+
+  app.post(
+    "/api/avm/sync",
+    { preHandler: requireRole("platform_engineer") },
+    async (request, reply) => {
+      const session = (request as typeof request & { authSession?: AuthSession }).authSession!;
+      const body = (request.body ?? {}) as {
+        consentAccepted?: boolean;
+        refreshFromUpstream?: boolean;
+      };
+      if (!body.consentAccepted) {
+        return reply.code(400).send({
+          error:
+            "User consent is required (consentAccepted=true) before cloning/mirroring all official Microsoft AVM modules."
+        });
+      }
+      const res = await syncOfficialAvmToDatabase(db, {
+        refreshFromUpstream: body.refreshFromUpstream ?? true
+      });
+      await recordAuditLog(db, {
+        session,
+        action: "avm.catalog.mirror_all",
+        targetType: "avm_catalog",
+        targetId: "official_avm",
+        outcome: "success",
+        details: res,
+        request
+      });
+      return res;
     }
   );
 

@@ -286,31 +286,42 @@ export class GitHubAdapter implements GitProviderAdapter {
         commit_sha: headRef.data.object.sha
       });
 
-      const treeEntries = await Promise.all(
-        changes.map(async (change) => {
-          const cleanPath = change.path.replace(/^\/+/, "");
-          if (change.delete) {
+      const treeEntries: Array<{
+        path: string;
+        mode: "100644";
+        type: "blob";
+        sha: string | null;
+      }> = [];
+      const BLOB_CONCURRENCY = 15;
+      for (let i = 0; i < changes.length; i += BLOB_CONCURRENCY) {
+        const chunk = changes.slice(i, i + BLOB_CONCURRENCY);
+        const createdChunk = await Promise.all(
+          chunk.map(async (change) => {
+            const cleanPath = change.path.replace(/^\/+/, "");
+            if (change.delete) {
+              return {
+                path: cleanPath,
+                mode: "100644" as const,
+                type: "blob" as const,
+                sha: null
+              };
+            }
+            const blob = await this.octokit.rest.git.createBlob({
+              owner: repoRef.organization,
+              repo: repoRef.repository,
+              content: Buffer.from(change.content, "utf8").toString("base64"),
+              encoding: "base64"
+            });
             return {
               path: cleanPath,
               mode: "100644" as const,
               type: "blob" as const,
-              sha: null
+              sha: blob.data.sha
             };
-          }
-          const blob = await this.octokit.rest.git.createBlob({
-            owner: repoRef.organization,
-            repo: repoRef.repository,
-            content: Buffer.from(change.content, "utf8").toString("base64"),
-            encoding: "base64"
-          });
-          return {
-            path: cleanPath,
-            mode: "100644" as const,
-            type: "blob" as const,
-            sha: blob.data.sha
-          };
-        })
-      );
+          })
+        );
+        treeEntries.push(...createdChunk);
+      }
 
       const newTree = await this.octokit.rest.git.createTree({
         owner: repoRef.organization,

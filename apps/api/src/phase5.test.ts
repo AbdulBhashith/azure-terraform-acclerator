@@ -3,7 +3,10 @@ import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config/env.js";
 import { buildApp, type BuiltApp } from "./app.js";
-import { buildBlueprintFiles } from "./services/landing-zone/hierarchy-service.js";
+import {
+  buildBlueprintFiles,
+  buildSharedLevelStackFiles
+} from "./services/landing-zone/hierarchy-service.js";
 import { validateTerraformWorkspace } from "./services/terraform/validator.js";
 
 describe("Phase 5 Enterprise Landing Zone Hierarchy (L0–L3 & AI Governance)", () => {
@@ -46,14 +49,24 @@ describe("Phase 5 Enterprise Landing Zone Hierarchy (L0–L3 & AI Governance)", 
     expect(repoNames).toContain("azure-platform-ai-gateway-asia");
   });
 
-  it("validates L0, L1 AI Governance policies, and L2 Regional Hub templates with terraform fmt", async () => {
+  it("validates .tfvars-only L0/L1/L2 repos paired with shared AVM stacks, YAML Level 1 policies/RBAC, and full AVM consent sync", async () => {
+    const stackMap = {
+      level0: "level0",
+      level1: "level1",
+      "level2-asia": "level2"
+    } as const;
+
     for (const bp of ["level0", "level1", "level2-asia"] as const) {
       const files = buildBlueprintFiles({
         blueprintKey: bp,
         region: bp === "level2-asia" ? "asia" : "global"
       });
+      // L0, L1, L2 repos must NOT contain any .tf files
+      expect(Object.keys(files).some((k) => k.endsWith(".tf"))).toBe(false);
+
       const val = await validateTerraformWorkspace({
         files,
+        referencedModuleFiles: buildSharedLevelStackFiles(stackMap[bp]),
         region: "asia",
         azureLocation: "southeastasia",
         environment: "prd",
@@ -64,15 +77,50 @@ describe("Phase 5 Enterprise Landing Zone Hierarchy (L0–L3 & AI Governance)", 
       expect(val.secretScanPassed).toBe(true);
 
       if (bp === "level1") {
-        expect(files["terraform/main.tf"]).toContain("pol-ai-service-security-baseline");
-        expect(files["terraform/main.tf"]).toContain("pol-ai-approved-regions");
-        expect(files["terraform/main.tf"]).toContain("pol-ai-approved-models");
+        expect(files["policies/ai_governance_policies.yaml"]).toContain(
+          "pol-ai-service-security-baseline"
+        );
+        expect(files["policies/ai_governance_policies.yaml"]).toContain("pol-ai-approved-regions");
+        expect(files["policies/ai_governance_policies.yaml"]).toContain("pol-ai-approved-models");
+        expect(files["rbac/role_assignments.yaml"]).toContain("role_assignments:");
       }
     }
 
+    const sharedAvmFiles = buildBlueprintFiles({
+      blueprintKey: "shared-avm",
+      region: "global",
+      consentMirrorAllAvm: true
+    });
+    const keys = Object.keys(sharedAvmFiles);
+    expect(keys.some((k) => k.endsWith("/main.tf"))).toBe(false);
+    expect(keys.some((k) => k.startsWith("resources/"))).toBe(true);
+    expect(keys.some((k) => k.startsWith("patterns/"))).toBe(true);
+    expect(keys.some((k) => k.startsWith("utilities/"))).toBe(true);
+    expect(sharedAvmFiles["stacks/level1/level1_governance.tf"]).toContain("yamldecode(");
+
+    // Requires explicit user consent on POST /api/avm/sync
+    const deniedSync = await built.app.inject({
+      method: "POST",
+      url: "/api/avm/sync",
+      headers: { cookie: adminCookie },
+      payload: { consentAccepted: false }
+    });
+    expect(deniedSync.statusCode).toBe(400);
+
+    const consentSync = await built.app.inject({
+      method: "POST",
+      url: "/api/avm/sync",
+      headers: { cookie: adminCookie },
+      payload: { consentAccepted: true, refreshFromUpstream: false }
+    });
+    expect(consentSync.statusCode).toBe(200);
+    expect(consentSync.json().resourcesCount).toBeGreaterThanOrEqual(100);
+    expect(consentSync.json().patternsCount).toBeGreaterThanOrEqual(30);
+    expect(consentSync.json().utilitiesCount).toBeGreaterThanOrEqual(5);
+
     const gwFiles = buildBlueprintFiles({ blueprintKey: "ai-gateway-asia", region: "asia" });
-    expect(gwFiles["terraform/main.tf"]).toContain("avm-res-apimanagement-service");
-    expect(gwFiles["environments/prd/terraform.tfvars"]).toContain('region                  = "asia"');
+    expect(Object.keys(gwFiles).some((k) => k.endsWith(".tf"))).toBe(false);
+    expect(gwFiles["environments/prd/ai_gateway.tfvars"]).toContain('region                  = "asia"');
   }, 20000);
 
   it("registers Level 3 workload environments with derived naming and state keys", async () => {

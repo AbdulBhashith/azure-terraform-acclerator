@@ -348,20 +348,25 @@ output "log_analytics_workspace_id" {
   const pipeline = generateRepositoryAzurePipelineYaml({
     level: "platform_ai_gateway",
     region: params.region,
-    environments: [env]
+    environments: [env],
+    moduleStackPath: "stacks/ai-gateway"
   });
+
+  const aiGatewayTf = [versionsTf, variablesTf, mainTf, outputsTf].join("\n");
 
   return {
     derivedNames: names,
+    referencedModuleSource: "azure-shared-avm-enterprise-modules//stacks/ai-gateway/ai_gateway.tf",
+    referencedModuleFiles: {
+      "ai_gateway.tf": aiGatewayTf,
+      "gateway_policies.tf": policyTf
+    },
     files: {
-      "terraform/versions.tf": versionsTf,
-      "terraform/variables.tf": variablesTf,
-      "terraform/main.tf": mainTf,
-      "terraform/gateway-policies.tf": policyTf,
-      "terraform/outputs.tf": outputsTf,
-      [`environments/${env}/terraform.tfvars`]: tfvars,
+      [`environments/${env}/ai_gateway.tfvars`]:
+        `# Target Repo: azure-platform-ai-gateway-${params.region} (.tfvars only; .tf lives in azure-shared-avm-enterprise-modules/stacks/ai-gateway)\n` +
+        tfvars,
       "pipelines/azure-pipelines.yml": pipeline.yamlContent,
-      "README.md": `# ${names.repositoryName}\n\nShared Regional AI Gateway (${params.region}) based on \`Azure/terraform-ai-gateway-landing-zone@v1.0.3\` (MIT).\n`
+      "README.md": `# ${names.repositoryName}\n\nConfiguration-only Shared Regional AI Gateway (${params.region}) referencing \`azure-shared-avm-enterprise-modules//stacks/ai-gateway\` and \`Azure/terraform-ai-gateway-landing-zone@v1.0.3\` (MIT).\n`
     }
   };
 }
@@ -669,20 +674,25 @@ output "primary_ai_gateway_repo" {
     workloadKind: "ai-agent",
     application: appSlug,
     region: params.region,
-    environments: ["dev", "uat", "prd"]
+    environments: ["dev", "uat", "prd"],
+    moduleStackPath: "stacks/ai-agent"
   });
+
+  const agentLzTf = [versionsTf, variablesTf, mainTf, outputsTf].join("\n");
 
   return {
     derivedNames: names,
     gatewayValidation: gwCheck,
+    referencedModuleSource: "azure-shared-avm-enterprise-modules//stacks/ai-agent/agent_landing_zone.tf",
+    referencedModuleFiles: {
+      "agent_landing_zone.tf": agentLzTf
+    },
     files: {
-      "terraform/versions.tf": versionsTf,
-      "terraform/variables.tf": variablesTf,
-      "terraform/main.tf": mainTf,
-      "terraform/outputs.tf": outputsTf,
-      [`environments/${env}/terraform.tfvars`]: tfvars,
+      [`environments/${env}/agent_landing_zone.tfvars`]:
+        `# Level 3 AI Agent Landing Zone (.tfvars only; no .tf files stored in Level 3)\n` +
+        tfvars,
       "pipelines/azure-pipelines.yml": pipeline.yamlContent,
-      "README.md": `# ${names.repositoryName}\n\nAI Agent Landing Zone (${params.deploymentMode}) integrated with \`${gwCheck.primaryGatewayRepo}\`.\n`
+      "README.md": `# ${names.repositoryName}\n\nConfiguration-only AI Agent Landing Zone (${params.deploymentMode}) referencing \`azure-shared-avm-enterprise-modules//stacks/ai-agent\` and \`${gwCheck.primaryGatewayRepo}\`.\n`
     }
   };
 }
@@ -863,20 +873,26 @@ ${bodyBlocks}
     workloadKind: params.workloadKind,
     application: appSlug,
     region: params.region,
-    environments: ["dev", "uat", "prd"]
+    environments: ["dev", "uat", "prd"],
+    moduleStackPath: "stacks/ai-traditional"
   });
+
+  const traditionalAiTf = [versionsTf, variablesTf, mainTf, outputsTf].join("\n");
 
   return {
     derivedNames: names,
     gatewayValidation: gwCheck,
+    referencedModuleSource:
+      "azure-shared-avm-enterprise-modules//stacks/ai-traditional/traditional_ai_workload.tf",
+    referencedModuleFiles: {
+      "traditional_ai_workload.tf": traditionalAiTf
+    },
     files: {
-      "terraform/versions.tf": versionsTf,
-      "terraform/variables.tf": variablesTf,
-      "terraform/main.tf": mainTf,
-      "terraform/outputs.tf": outputsTf,
-      [`environments/${env}/terraform.tfvars`]: tfvars,
+      [`environments/${env}/traditional_ai_workload.tfvars`]:
+        `# Level 3 Traditional AI Workload (.tfvars only; no .tf files stored in Level 3)\n` +
+        tfvars,
       "pipelines/azure-pipelines.yml": pipeline.yamlContent,
-      "README.md": `# ${names.repositoryName}\n\nTraditional AI Workload (${params.pattern}) connected to \`${gwCheck.primaryGatewayRepo}\`.\n`
+      "README.md": `# ${names.repositoryName}\n\nConfiguration-only Traditional AI Workload (${params.pattern}) referencing \`azure-shared-avm-enterprise-modules//stacks/ai-traditional\` and \`${gwCheck.primaryGatewayRepo}\`.\n`
     }
   };
 }

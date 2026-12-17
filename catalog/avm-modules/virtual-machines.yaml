@@ -1,0 +1,79 @@
+catalogKey: virtual-machines
+resourceName: Azure Virtual Machine
+moduleType: resource
+tfFileBase: virtual_machines
+category: Compute
+description: Enterprise Linux/Windows Azure Virtual Machine built on AVM with Trusted Launch, Managed Disk encryption, System Managed Identity, and VNet NIC integration.
+avmSource: Azure/avm-res-compute-virtualmachine/azurerm
+pinnedVersion: "0.22.2"
+enterpriseWrapperPath: resources/avm-res-compute-virtualmachine/virtual_machines.tf
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: sku_size
+    label: VM SKU Size
+    type: select
+    required: true
+    defaultValue: Standard_D4s_v5
+    options: ["Standard_D2s_v5", "Standard_D4s_v5", "Standard_D8s_v5", "Standard_E4s_v5", "Standard_NC4as_T4_v3"]
+    description: Approved enterprise VM compute size.
+    group: core
+  - name: os_type
+    label: OS Type
+    type: select
+    required: true
+    defaultValue: Linux
+    options: ["Linux", "Windows"]
+    description: Operating system platform.
+    group: core
+  - name: zone
+    label: Availability Zone
+    type: select
+    required: true
+    defaultValue: "1"
+    options: ["1", "2", "3"]
+    description: Azure availability zone placement.
+    group: core
+  - name: admin_username
+    label: Admin Username
+    type: string
+    required: true
+    defaultValue: azureadmin
+    description: Local administrative username (SSH key or Entra login recommended).
+    group: security
+  - name: encryption_at_host_enabled
+    label: Encryption at Host
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Encrypt temporary and OS/data disk caches at host level.
+    group: security
+  - name: public_network_access_enabled
+    label: Public IP Assignment
+    type: boolean
+    required: true
+    defaultValue: false
+    description: Keep false to enforce private VNet/Bastion access only.
+    group: networking
+enterpriseDefaults:
+  secure_boot_enabled: true
+  vtpm_enabled: true
+  disable_password_authentication: true
+securityControls:
+  - Trusted Launch (Secure Boot + vTPM) enforced
+  - Host-level disk encryption enabled
+  - Private VNet NIC (no public IP attached by default)
+outputs:
+  - name: virtual_machine_id
+    description: Virtual machine ARM resource ID
+  - name: private_ip_address
+    description: Primary private NIC IP address
+dependencies:
+  - vnet
+  - key-vault
+  - log-analytics
+exampleHcl: |
+  module "virtual_machines" {
+    source  = "Azure/avm-res-compute-virtualmachine/azurerm"
+    version = "0.22.2"
+  }

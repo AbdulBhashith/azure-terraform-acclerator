@@ -11,6 +11,8 @@ import { avmModules } from "../../db/schema.js";
 export const catalogModuleInputSchema = z.object({
   catalogKey: z.string().trim().min(2).regex(/^[a-z0-9-]+$/),
   resourceName: z.string().trim().min(2),
+  moduleType: z.enum(["resource", "pattern", "utility"]).default("resource"),
+  tfFileBase: z.string().trim().optional(),
   category: z.enum([
     "Compute",
     "Networking",
@@ -98,6 +100,8 @@ export async function syncCatalogFromDisk(db: AppDb): Promise<number> {
       upstreamRef: parsed.upstreamRef ?? null,
       license: parsed.license,
       inputsSchemaJson: JSON.stringify({
+        moduleType: parsed.moduleType,
+        tfFileBase: parsed.tfFileBase,
         description: parsed.description,
         exampleHcl: parsed.exampleHcl,
         fields: parsed.inputsSchema
@@ -126,13 +130,24 @@ export async function syncCatalogFromDisk(db: AppDb): Promise<number> {
 
 function mapRowToEntry(row: typeof avmModules.$inferSelect): AvmModuleCatalogEntry {
   const schemaMeta = JSON.parse(row.inputsSchemaJson) as {
+    moduleType?: "resource" | "pattern" | "utility";
+    tfFileBase?: string;
     description?: string;
     exampleHcl?: string;
     fields: AvmModuleCatalogEntry["inputsSchema"];
   };
+  const inferredType =
+    schemaMeta.moduleType ??
+    (row.avmSource.includes("avm-ptn-")
+      ? "pattern"
+      : row.avmSource.includes("avm-utl-")
+        ? "utility"
+        : "resource");
   return {
     catalogKey: row.catalogKey,
     resourceName: row.resourceName,
+    moduleType: inferredType,
+    tfFileBase: schemaMeta.tfFileBase,
     category: row.category as AvmModuleCatalogEntry["category"],
     description: schemaMeta.description ?? "",
     avmSource: row.avmSource,
@@ -208,6 +223,8 @@ export async function registerCatalogModule(
     upstreamRef: parsed.upstreamRef ?? null,
     license: parsed.license,
     inputsSchemaJson: JSON.stringify({
+      moduleType: parsed.moduleType,
+      tfFileBase: parsed.tfFileBase,
       description: parsed.description,
       exampleHcl: parsed.exampleHcl,
       fields: parsed.inputsSchema

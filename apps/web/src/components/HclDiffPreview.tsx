@@ -31,14 +31,23 @@ export function HclDiffPreview({
   const { resolvedTheme } = useTheme();
   const files = Object.keys(preview.mergeResult.mergedFiles).sort();
   const [selectedFile, setSelectedFile] = useState<string>(
-    preview.mergeResult.fileSummaries[0]?.file ?? files[0] ?? "terraform/main.tf"
+    preview.mergeResult.fileSummaries[0]?.file ?? files[0] ?? "environments/dev/storage_account.tfvars"
   );
+  const [scopeTab, setScopeTab] = useState<"repo_changes" | "shared_module">("repo_changes");
   const [viewMode, setViewMode] = useState<EditorViewMode>("inline");
   const [copied, setCopied] = useState(false);
 
-  const activeFile = files.includes(selectedFile) ? selectedFile : files[0];
-  const originalContent = preview.existingFiles[activeFile] ?? "";
-  const mergedContent = preview.mergeResult.mergedFiles[activeFile] ?? "";
+  const refFiles = Object.keys(preview.referencedModuleFiles ?? {}).sort();
+  const showRefTab = scopeTab === "shared_module" && refFiles.length > 0;
+  const activeFile = showRefTab
+    ? refFiles[0]
+    : files.includes(selectedFile)
+      ? selectedFile
+      : files[0];
+  const originalContent = showRefTab ? "" : (preview.existingFiles[activeFile] ?? "");
+  const mergedContent = showRefTab
+    ? (preview.referencedModuleFiles?.[activeFile] ?? "")
+    : (preview.mergeResult.mergedFiles[activeFile] ?? "");
   const summaryMap = new Map(preview.mergeResult.fileSummaries.map((s) => [s.file, s.action]));
   const monacoTheme = resolvedTheme === "dark" ? "vs-dark" : "vs";
   const monacoLanguage = activeFile?.endsWith(".md")
@@ -150,6 +159,41 @@ export function HclDiffPreview({
         </div>
       )}
 
+      {/* Scope Switcher: Target .tfvars Repo vs Referenced Shared Module .tf */}
+      {refFiles.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-3 py-2 text-xs">
+          <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setScopeTab("repo_changes")}
+              className={`rounded px-2.5 py-1 font-medium transition ${
+                scopeTab === "repo_changes"
+                  ? "bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              Target Repo Changes (.tfvars + Pipeline)
+            </button>
+            <button
+              type="button"
+              onClick={() => setScopeTab("shared_module")}
+              className={`rounded px-2.5 py-1 font-medium transition ${
+                scopeTab === "shared_module"
+                  ? "bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              Referenced Module (.tf in Shared AVM Repo)
+            </button>
+          </div>
+          {preview.referencedModuleSource && (
+            <code className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+              {preview.referencedModuleSource}
+            </code>
+          )}
+        </div>
+      )}
+
       {/* Full-Width IDE Code & Diff Surface */}
       <div className="surface-card overflow-hidden">
         {/* Horizontal File Tabs */}
@@ -160,16 +204,18 @@ export function HclDiffPreview({
             borderColor: "var(--border-subtle)"
           }}
         >
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Generated Terraform files">
-            {files.map((f) => {
-              const action = summaryMap.get(f) ?? "unchanged";
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Generated files">
+            {(showRefTab ? refFiles : files).map((f) => {
+              const action = showRefTab ? "referenced" : (summaryMap.get(f) ?? "unchanged");
               const isSelected = activeFile === f;
               return (
                 <button
                   key={f}
                   type="button"
                   aria-pressed={isSelected}
-                  onClick={() => setSelectedFile(f)}
+                  onClick={() => {
+                    if (!showRefTab) setSelectedFile(f);
+                  }}
                   className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-xs transition ${
                     isSelected
                       ? "border-[var(--accent-primary)] bg-[var(--bg-surface)] font-semibold text-[var(--accent-primary)] shadow-xs"
@@ -184,7 +230,7 @@ export function HclDiffPreview({
                       backgroundColor:
                         action === "created"
                           ? "var(--accent-success-soft)"
-                          : action === "updated"
+                          : action === "updated" || action === "referenced"
                             ? "var(--accent-primary-soft)"
                             : action === "conflict"
                               ? "var(--accent-warning-soft)"
@@ -192,7 +238,7 @@ export function HclDiffPreview({
                       color:
                         action === "created"
                           ? "var(--accent-success)"
-                          : action === "updated"
+                          : action === "updated" || action === "referenced"
                             ? "var(--accent-primary)"
                             : action === "conflict"
                               ? "var(--accent-warning)"

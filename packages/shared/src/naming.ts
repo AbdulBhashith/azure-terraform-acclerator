@@ -257,3 +257,13 @@ export function validateEnterpriseRepoName(repoName: string): boolean {
     repoName
   );
 }
+
+/**
+ * Resolves the resource-specific file base name (never "main") used for
+ * <base>.tfvars in Level 0-3 repos and <base>.tf in the shared AVM repo.
+ */
+export function resolveResourceFileBase(catalogKey: string, explicitBase?: string): string {
+  const raw = (explicitBase || catalogKey).trim().toLowerCase();
+  const snake = raw.replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+  return !snake || snake === "main" ? "resource_module" : snake;
+}

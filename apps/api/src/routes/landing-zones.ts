@@ -20,7 +20,8 @@ const provisionSchema = z.object({
   project: z.string().optional(),
   createPullRequest: z.boolean().default(true),
   storageAccountName: z.string().optional(),
-  federatedSubject: z.string().optional()
+  federatedSubject: z.string().optional(),
+  consentMirrorAllAvm: z.boolean().optional()
 });
 
 const batchProvisionSchema = z.object({
@@ -30,7 +31,8 @@ const batchProvisionSchema = z.object({
   project: z.string().optional(),
   createPullRequest: z.boolean().default(false),
   storageAccountName: z.string().optional(),
-  federatedSubject: z.string().optional()
+  federatedSubject: z.string().optional(),
+  consentMirrorAllAvm: z.boolean().default(true)
 });
 
 const registerWorkloadSchema = z.object({

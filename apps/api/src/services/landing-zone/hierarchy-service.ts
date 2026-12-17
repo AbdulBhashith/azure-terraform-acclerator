@@ -5,6 +5,8 @@ import { eq } from "drizzle-orm";
 import {
   deriveAllEnterpriseNames,
   REGION_AZURE_LOCATIONS,
+  resolveResourceFileBase,
+  type AvmModuleCatalogEntry,
   type EnterpriseRegion,
   type HierarchyLevel,
   type Level3WorkloadKind,
@@ -18,10 +20,21 @@ import {
   workloadEnvironments,
   workloads
 } from "../../db/schema.js";
-import { resolveRepoRoot } from "../catalog/catalog-service.js";
-import { synthesizeRegionalAiGateway } from "../ai-lz/ai-lz-service.js";
+import {
+  synthesizeAgentLandingZone,
+  synthesizeRegionalAiGateway,
+  synthesizeTraditionalAiWorkload
+} from "../ai-lz/ai-lz-service.js";
+import {
+  buildSharedModuleFolder,
+  loadBundledAvmSnapshot,
+  syncOfficialAvmToDatabase
+} from "../avm/avm-sync-service.js";
+import { listCatalogModules, resolveRepoRoot } from "../catalog/catalog-service.js";
 import { resolveGitAdapter } from "../git/factory.js";
-import { mergeHclFiles } from "../terraform/hcl-bridge.js";
+import { generateRepositoryAzurePipelineYaml } from "../pipeline/pipeline-generator.js";
+import { buildResourceTerraformModuleFile } from "../terraform/generator.js";
+import { formatHclRecord, mergeHclFiles } from "../terraform/hcl-bridge.js";
 import { validateTerraformWorkspace } from "../terraform/validator.js";
 
 export interface HierarchyBlueprintItem {
@@ -51,7 +64,8 @@ export function getEnterpriseHierarchyBlueprints(): HierarchyBlueprintItem[] {
       pipelineName: "PL-SHARED-AVM-VALIDATE",
       variableGroupName: null,
       stateKey: null,
-      purpose: "Enterprise AVM wrappers enforcing naming, tags, private networking, and diagnostics"
+      purpose:
+        "Central shared AVM modules repository (resources/, patterns/, utilities/, stacks/) referenced by L0-L3 .tfvars repos"
     },
     {
       key: "shared-pipelines",
@@ -70,7 +84,7 @@ export function getEnterpriseHierarchyBlueprints(): HierarchyBlueprintItem[] {
       repositoryName: undefined,
       repoName: "azure-level0-bootstrap",
       region: "global",
-      purpose: "Terraform state storage backend, Key Vault, Log Analytics, and WIF identities"
+      purpose: "Level 0 configuration (.tfvars-only + pipeline) referencing stacks/level0"
     } as HierarchyBlueprintItem,
     {
       key: "level1",
@@ -79,7 +93,8 @@ export function getEnterpriseHierarchyBlueprints(): HierarchyBlueprintItem[] {
       repositoryName: undefined,
       repoName: "azure-level1-governance",
       region: "global",
-      purpose: "Management groups, RBAC, Azure Policy initiatives, and AI governance guardrails"
+      purpose:
+        "Level 1 AI Governance & RBAC (YAML policies + RBAC definitions + .tfvars + pipeline)"
     } as HierarchyBlueprintItem
   ];
 
@@ -93,7 +108,7 @@ export function getEnterpriseHierarchyBlueprints(): HierarchyBlueprintItem[] {
       pipelineName: l2.pipelineName,
       variableGroupName: l2.variableGroupName,
       stateKey: l2.stateKey,
-      purpose: `Regional hub VNet, NSGs, Route Tables, Firewall, Private DNS for ${region}`
+      purpose: `Regional hub VNet, NSGs, Firewall, Private DNS config (.tfvars-only) for ${region}`
     });
 
     const gw = deriveAllEnterpriseNames({
@@ -109,7 +124,7 @@ export function getEnterpriseHierarchyBlueprints(): HierarchyBlueprintItem[] {
       pipelineName: gw.pipelineName,
       variableGroupName: gw.variableGroupName,
       stateKey: gw.stateKey,
-      purpose: `Shared APIM AI Gateway for ${region} (routing, token rate limits, telemetry)`
+      purpose: `Shared APIM AI Gateway config (.tfvars-only) for ${region}`
     });
   }
 
@@ -131,55 +146,383 @@ function readFilesRecursively(dir: string, prefix = ""): Record<string, string> 
   return out;
 }
 
+export function buildSharedLevelStackFiles(
+  stack: "level0" | "level1" | "level2" | "ai-gateway" | "ai-agent" | "ai-traditional" | "level3"
+): Record<string, string> {
+  const root = resolveRepoRoot();
+  const tplRoot = path.join(root, "templates");
+
+  if (stack === "level0") {
+    const raw = readFilesRecursively(path.join(tplRoot, "level0-bootstrap", "terraform"));
+    const body = [
+      raw["versions.tf"] ?? "",
+      raw["variables.tf"] ?? "",
+      raw["main.tf"] ?? "",
+      raw["outputs.tf"] ?? ""
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return {
+      "level0_bootstrap.tf":
+        `# Enterprise Level 0 Bootstrap Stack (stored in azure-shared-avm-enterprise-modules/stacks/level0)\n\n${body}`
+    };
+  }
+
+  if (stack === "level1") {
+    const raw = readFilesRecursively(path.join(tplRoot, "level1-governance", "terraform"));
+    const yamldecodeRbac = `
+variable "governance_repo_path" {
+  type        = string
+  description = "Path to azure-level1-governance repository holding policies/*.yaml and rbac/*.yaml."
+  default     = "."
+}
+
+locals {
+  ai_policy_yaml       = try(yamldecode(file("\${var.governance_repo_path}/policies/ai_governance_policies.yaml")), { definitions = [] })
+  security_policy_yaml = try(yamldecode(file("\${var.governance_repo_path}/policies/security_baseline_policies.yaml")), { policies = [] })
+  rbac_yaml            = try(yamldecode(file("\${var.governance_repo_path}/rbac/role_assignments.yaml")), { role_assignments = [] })
+  rbac_assignments_map = { for item in try(local.rbac_yaml.role_assignments, []) : item.name => item }
+}
+
+resource "azurerm_role_assignment" "yaml_driven" {
+  for_each = {
+    for k, v in local.rbac_assignments_map : k => v
+    if try(v.principal_object_id, "") != ""
+  }
+
+  scope                = each.value.scope_management_group == "ai_workloads" ? azurerm_management_group.ai_workloads.id : azurerm_management_group.root.id
+  role_definition_name = each.value.role_definition_name
+  principal_id         = each.value.principal_object_id
+}
+`;
+    const body = [
+      raw["versions.tf"] ?? "",
+      raw["variables.tf"] ?? "",
+      yamldecodeRbac,
+      raw["main.tf"] ?? "",
+      raw["outputs.tf"] ?? ""
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return {
+      "level1_governance.tf":
+        `# Enterprise Level 1 Governance Stack driven by YAML policies & RBAC definitions\n\n${body}`
+    };
+  }
+
+  if (stack === "level2") {
+    const raw = readFilesRecursively(path.join(tplRoot, "level2-regional", "terraform"));
+    const body = [
+      raw["versions.tf"] ?? "",
+      raw["variables.tf"] ?? "",
+      raw["main.tf"] ?? "",
+      raw["outputs.tf"] ?? ""
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return {
+      "level2_regional.tf":
+        `# Enterprise Level 2 Regional Hub Networking Stack\n\n${body}`
+    };
+  }
+
+  if (stack === "ai-gateway") {
+    return synthesizeRegionalAiGateway({
+      region: "asia",
+      azureLocation: "southeastasia",
+      environment: "prd",
+      apimSku: "StandardV2_1",
+      vnetMode: "Internal",
+      tokensPerMinuteQuota: 120000,
+      approvedModels: ["gpt-4o", "gpt-4o-mini"],
+      costCenter: "CC-AI-PLATFORM"
+    }).referencedModuleFiles;
+  }
+
+  if (stack === "ai-agent") {
+    return synthesizeAgentLandingZone({
+      application: "agent",
+      region: "asia",
+      azureLocation: "southeastasia",
+      environment: "dev",
+      deploymentMode: "ailz-integrated",
+      computeRuntime: "container-apps",
+      deploySearchService: true,
+      deployCosmosDb: true,
+      deployPostgresql: false,
+      primaryGatewayRegion: "asia",
+      requestedModels: ["gpt-4o"],
+      costCenter: "CC-AI-AGENT"
+    }).referencedModuleFiles;
+  }
+
+  if (stack === "ai-traditional") {
+    return synthesizeTraditionalAiWorkload({
+      application: "workload",
+      workloadKind: "ai-ml",
+      pattern: "composable_avm",
+      region: "asia",
+      azureLocation: "southeastasia",
+      environment: "dev",
+      includeAzureMl: true,
+      includeFoundry: true,
+      includeAiSearch: true,
+      primaryGatewayRegion: "asia",
+      requestedModels: ["gpt-4o"],
+      costCenter: "CC-AI-ML"
+    }).referencedModuleFiles;
+  }
+
+  return {
+    "README.md":
+      "# Level 3 Workload Stacks\n\nIndividual resource stacks live under `resources/`, `patterns/`, and `utilities/`.\n"
+  };
+}
+
+function buildSharedAvmRepoFiles(params: {
+  modules?: AvmModuleCatalogEntry[];
+  consentMirrorAllAvm?: boolean;
+}): Record<string, string> {
+  const files: Record<string, string> = {};
+
+  // Always include curated Level 0-3 + AI stacks without any main.tf
+  for (const stackKey of [
+    "level0",
+    "level1",
+    "level2",
+    "ai-gateway",
+    "ai-agent",
+    "ai-traditional",
+    "level3"
+  ] as const) {
+    const stackFiles = buildSharedLevelStackFiles(stackKey);
+    for (const [fName, content] of Object.entries(stackFiles)) {
+      files[`stacks/${stackKey}/${fName}`] = content;
+    }
+  }
+
+  let catalogEntries = params.modules ?? [];
+  if (catalogEntries.length === 0) {
+    const snap = loadBundledAvmSnapshot().modules;
+    const subset = params.consentMirrorAllAvm ? snap : snap.slice(0, 15);
+    catalogEntries = subset.map((s) => ({
+      catalogKey: s.moduleName,
+      resourceName: s.displayName,
+      moduleType: s.moduleType,
+      tfFileBase: resolveResourceFileBase(s.moduleName),
+      category: "Governance",
+      description: s.description,
+      avmSource: s.avmSource,
+      pinnedVersion: s.pinnedVersion,
+      enterpriseWrapperPath: `${s.moduleType === "pattern" ? "patterns" : s.moduleType === "utility" ? "utilities" : "resources"}/${s.moduleName}/${resolveResourceFileBase(s.moduleName)}.tf`,
+      isAiLzReference: false,
+      upstreamRepo: s.repoUrl,
+      upstreamRef: s.pinnedVersion,
+      license: "MIT",
+      inputsSchema: [],
+      enterpriseDefaults: {},
+      securityControls: [],
+      outputs: [],
+      dependencies: [],
+      exampleHcl: "",
+      enabled: true
+    }));
+  }
+
+  const effectiveEntries = params.consentMirrorAllAvm
+    ? catalogEntries
+    : catalogEntries.slice(0, 20);
+
+  for (const mod of effectiveEntries) {
+    const built = buildResourceTerraformModuleFile(mod);
+    const folder = buildSharedModuleFolder(mod);
+    files[`${folder}/${built.fileName}`] = built.tfContent;
+  }
+
+  const manifest = {
+    generatedAt: new Date().toISOString(),
+    upstreamOrg: "https://github.com/Azure/Azure-Verified-Modules",
+    license: "MIT",
+    userConsentMirrorAll: Boolean(params.consentMirrorAllAvm),
+    counts: {
+      total: effectiveEntries.length,
+      resources: effectiveEntries.filter((m) => (m.moduleType ?? "resource") === "resource").length,
+      patterns: effectiveEntries.filter((m) => m.moduleType === "pattern").length,
+      utilities: effectiveEntries.filter((m) => m.moduleType === "utility").length
+    },
+    modules: effectiveEntries.map((m) => ({
+      catalogKey: m.catalogKey,
+      moduleType: m.moduleType ?? "resource",
+      avmSource: m.avmSource,
+      pinnedVersion: m.pinnedVersion,
+      path: `${buildSharedModuleFolder(m)}/${resolveResourceFileBase(m.catalogKey, m.tfFileBase)}.tf`
+    }))
+  };
+
+  files["AVM_CATALOG_MANIFEST.json"] = JSON.stringify(manifest, null, 2) + "\n";
+  files["ATTRIBUTION.md"] = `# Microsoft Azure Verified Modules (AVM) Attribution
+
+All resource, pattern, and utility module references in this repository mirror the official [Azure Verified Modules](https://azure.github.io/Azure-Verified-Modules/) catalog under the MIT License with pinned module versions.
+`;
+  files["README.md"] = `# azure-shared-avm-enterprise-modules
+
+Central Enterprise Terraform & AVM Module Repository.
+
+- \`resources/\` — Pinned official Azure Resource AVM modules (\`<resource>.tf\`, never \`main.tf\`)
+- \`patterns/\` — Pinned official Azure Pattern AVM modules
+- \`utilities/\` — Pinned official Azure Utility AVM modules
+- \`stacks/\` — Enterprise CAF Landing Zone stacks (\`level0\`, \`level1\` YAML-driven governance, \`level2\`, \`ai-gateway\`, \`ai-agent\`, \`ai-traditional\`)
+`;
+
+  return files;
+}
+
 export function buildBlueprintFiles(params: {
   blueprintKey: string;
   region: EnterpriseRegion;
   storageAccountName?: string;
   federatedSubject?: string;
+  modules?: AvmModuleCatalogEntry[];
+  consentMirrorAllAvm?: boolean;
 }): Record<string, string> {
   const root = resolveRepoRoot();
   const tplRoot = path.join(root, "templates");
 
   if (params.blueprintKey === "shared-avm") {
-    return readFilesRecursively(path.join(tplRoot, "enterprise-avm-wrappers"));
+    return buildSharedAvmRepoFiles({
+      modules: params.modules,
+      consentMirrorAllAvm: params.consentMirrorAllAvm ?? true
+    });
   }
+
   if (params.blueprintKey === "shared-pipelines") {
     return readFilesRecursively(path.join(tplRoot, "shared-pipeline-templates"));
   }
+
   if (params.blueprintKey === "level0") {
-    const files = readFilesRecursively(path.join(tplRoot, "level0-bootstrap"));
     const stName = params.storageAccountName || "sttfstateentl0global";
-    const sub = params.federatedSubject || "repo:enterprise/azure-level0-bootstrap:ref:refs/heads/main";
-    files["environments/global/terraform.tfvars"] = [
-      `location             = "southeastasia"`,
-      `environment          = "global"`,
-      `storage_account_name = ${JSON.stringify(stName)}`,
-      `federated_subject    = ${JSON.stringify(sub)}`
-    ].join("\n") + "\n";
-    files["README.md"] =
-      "# azure-level0-bootstrap\n\nLevel 0 Enterprise Foundation (Remote Terraform State, Key Vault, Log Analytics, WIF Identities).\nState Key: `level0/bootstrap/terraform.tfstate`\n";
-    return files;
+    const sub =
+      params.federatedSubject || "repo:enterprise/azure-level0-bootstrap:ref:refs/heads/main";
+    const pipeline = generateRepositoryAzurePipelineYaml({
+      level: "level0",
+      region: "global",
+      environments: ["global"],
+      moduleStackPath: "stacks/level0"
+    });
+    return {
+      "environments/global/level0_bootstrap.tfvars": [
+        `# Level 0 Enterprise Foundation (.tfvars-only; references azure-shared-avm-enterprise-modules//stacks/level0/level0_bootstrap.tf)`,
+        `location             = "southeastasia"`,
+        `environment          = "global"`,
+        `storage_account_name = ${JSON.stringify(stName)}`,
+        `federated_subject    = ${JSON.stringify(sub)}`
+      ].join("\n") + "\n",
+      "pipelines/azure-pipelines.yml": pipeline.yamlContent,
+      "README.md":
+        "# azure-level0-bootstrap\n\nConfiguration-only Level 0 repository (`.tfvars` only — no `.tf` files).\n- Referenced Module Stack: `azure-shared-avm-enterprise-modules//stacks/level0/level0_bootstrap.tf`\n- State Key: `level0/bootstrap/terraform.tfstate`\n"
+    };
   }
+
   if (params.blueprintKey === "level1") {
-    const files = readFilesRecursively(path.join(tplRoot, "level1-governance"));
-    files["environments/global/terraform.tfvars"] =
-      'enterprise_prefix = "ent"\n';
-    files["README.md"] =
-      "# azure-level1-governance\n\nLevel 1 Enterprise & AI Governance (Management Groups, RBAC, Azure Policy, AI Service/Model/Region Policies).\nState Key: `level1/governance/terraform.tfstate`\n";
-    return files;
+    const pipeline = generateRepositoryAzurePipelineYaml({
+      level: "level1",
+      region: "global",
+      environments: ["global"],
+      moduleStackPath: "stacks/level1"
+    });
+    return {
+      "environments/global/level1_governance.tfvars": [
+        `# Level 1 Enterprise & AI Governance (.tfvars + YAML policies & RBAC)`,
+        `enterprise_prefix   = "ent"`,
+        `approved_ai_regions = ["eastus2", "westus", "southeastasia", "eastasia", "australiaeast"]`,
+        `approved_ai_models  = ["gpt-4o", "gpt-4o-mini", "text-embedding-3-large"]`
+      ].join("\n") + "\n",
+      "policies/ai_governance_policies.yaml": `initiative:
+  name: init-enterprise-ai-governance
+  display_name: Enterprise AI Governance & Data Protection Initiative
+  scope: ai_workloads
+definitions:
+  - name: pol-ai-service-security-baseline
+    display_name: "Enterprise AI Services: Disable Local Auth & Public Network Access"
+    effect: deny
+    rules:
+      approved_ai_kinds:
+        - AIServices
+        - OpenAI
+      require_private_endpoint: true
+      disable_local_auth: true
+  - name: pol-ai-approved-regions
+    display_name: "Enterprise AI Services: Enforce Approved Regions"
+    effect: deny
+    rules:
+      resource_types:
+        - Microsoft.CognitiveServices/accounts
+        - Microsoft.Search/searchServices
+        - Microsoft.MachineLearningServices/workspaces
+      approved_locations:
+        - eastus2
+        - westus
+        - southeastasia
+        - eastasia
+        - australiaeast
+  - name: pol-ai-approved-models
+    display_name: "Enterprise AI Services: Restrict Deployments to Approved Models"
+    effect: deny
+    rules:
+      approved_models:
+        - gpt-4o
+        - gpt-4o-mini
+        - text-embedding-3-large
+`,
+      "policies/security_baseline_policies.yaml": `policies:
+  - name: pol-sec-storage-tls12-https
+    enforce_min_tls_version: TLS1_2
+    disallow_shared_key_access: true
+    disallow_public_blob_access: true
+  - name: pol-sec-keyvault-purge-protection
+    require_purge_protection: true
+    require_private_network: true
+`,
+      "rbac/role_assignments.yaml": `role_assignments:
+  - name: platform-admins-mg-root
+    scope_management_group: root
+    role_definition_name: Owner
+    principal_object_id: ""
+  - name: ai-platform-engineers-mg-ai
+    scope_management_group: ai_workloads
+    role_definition_name: Contributor
+    principal_object_id: ""
+  - name: security-auditors-mg-root
+    scope_management_group: root
+    role_definition_name: Reader
+    principal_object_id: ""
+`,
+      "pipelines/azure-pipelines.yml": pipeline.yamlContent,
+      "README.md":
+        "# azure-level1-governance\n\nConfiguration & YAML Policy/RBAC repository for Level 1 Governance (`.tfvars` + `policies/*.yaml` + `rbac/*.yaml` — zero `.tf` files).\n- Referenced Module Stack: `azure-shared-avm-enterprise-modules//stacks/level1/level1_governance.tf`\n- State Key: `level1/governance/terraform.tfstate`\n"
+    };
   }
+
   if (params.blueprintKey.startsWith("level2-")) {
     const region = params.region as RegionalZone;
-    const files = readFilesRecursively(path.join(tplRoot, "level2-regional"));
     const loc = REGION_AZURE_LOCATIONS[region][0];
-    files["environments/prd/terraform.tfvars"] = [
-      `region            = ${JSON.stringify(region)}`,
-      `location          = ${JSON.stringify(loc)}`,
-      `hub_address_space = [${JSON.stringify(REGIONAL_HUB_CIDRS[region])}]`
-    ].join("\n") + "\n";
-    files["README.md"] =
-      `# azure-level2-${region}\n\nLevel 2 Regional Foundation Hub Networking for ${region} (${loc}).\nState Key: \`level2/${region}/network/terraform.tfstate\`\n`;
-    return files;
+    const pipeline = generateRepositoryAzurePipelineYaml({
+      level: "level2",
+      region,
+      environments: ["prd"],
+      moduleStackPath: "stacks/level2"
+    });
+    return {
+      "environments/prd/regional_hub_network.tfvars": [
+        `# Level 2 Regional Hub Networking (.tfvars-only; references azure-shared-avm-enterprise-modules//stacks/level2/level2_regional.tf)`,
+        `region            = ${JSON.stringify(region)}`,
+        `location          = ${JSON.stringify(loc)}`,
+        `hub_address_space = [${JSON.stringify(REGIONAL_HUB_CIDRS[region])}]`
+      ].join("\n") + "\n",
+      "pipelines/azure-pipelines.yml": pipeline.yamlContent,
+      "README.md":
+        `# azure-level2-${region}\n\nConfiguration-only Level 2 Regional Hub Networking for ${region} (${loc}) — zero \`.tf\` files.\n- Referenced Module Stack: \`azure-shared-avm-enterprise-modules//stacks/level2/level2_regional.tf\`\n- State Key: \`level2/${region}/network/terraform.tfstate\`\n`
+    };
   }
 
   if (params.blueprintKey.startsWith("ai-gateway-")) {
@@ -211,12 +554,20 @@ export async function provisionBlueprintRepository(
     createPullRequest?: boolean;
     storageAccountName?: string;
     federatedSubject?: string;
+    consentMirrorAllAvm?: boolean;
   }
 ) {
   const blueprint = getEnterpriseHierarchyBlueprints().find((b) => b.key === params.blueprintKey);
   if (!blueprint) {
     throw new Error(`Unknown blueprint '${params.blueprintKey}'`);
   }
+
+  if (params.blueprintKey === "shared-avm" && params.consentMirrorAllAvm) {
+    await syncOfficialAvmToDatabase(db, { refreshFromUpstream: true });
+  }
+
+  const allModules =
+    params.blueprintKey === "shared-avm" ? await listCatalogModules(db) : undefined;
 
   const { adapter, connection } = await resolveGitAdapter(db, config, params.gitConnectionId);
   const org = params.organization || connection.organization;
@@ -246,10 +597,20 @@ export async function provisionBlueprintRepository(
   const tree = await adapter.getTree(repoRef, baseBranch);
   const paths = tree.filter((t) => t.type === "blob").map((t) => t.path);
   const existingFiles: Record<string, string> = {};
-  if (paths.length > 0) {
-    const fetched = await adapter.getFiles(repoRef, baseBranch, paths);
-    for (const [k, v] of Object.entries(fetched)) {
-      if (v !== null) existingFiles[k] = v;
+  if (paths.length > 0 && !repoJustCreated) {
+    // Only fetch existing HCL/config files cleanly on non-new repos
+    const relevant = paths.filter(
+      (p) =>
+        p.endsWith(".tfvars") ||
+        p.endsWith(".yaml") ||
+        p.endsWith(".yml") ||
+        p === "README.md"
+    );
+    if (relevant.length > 0) {
+      const fetched = await adapter.getFiles(repoRef, baseBranch, relevant);
+      for (const [k, v] of Object.entries(fetched)) {
+        if (v !== null) existingFiles[k] = v;
+      }
     }
   }
 
@@ -257,18 +618,35 @@ export async function provisionBlueprintRepository(
     blueprintKey: params.blueprintKey,
     region: blueprint.region,
     storageAccountName: params.storageAccountName,
-    federatedSubject: params.federatedSubject
+    federatedSubject: params.federatedSubject,
+    modules: allModules,
+    consentMirrorAllAvm: params.consentMirrorAllAvm
   });
 
-  const mergeRes = await mergeHclFiles(
-    {
-      existingFiles,
-      proposedFiles,
-      resolutionMode: repoJustCreated ? "apply_approved_updates" : "safe_merge",
-      approvedBlockKeys: repoJustCreated ? ["file.README.md"] : undefined
-    },
-    config.HCL_ENGINE_BIN
-  );
+  const mergeRes = repoJustCreated && Object.keys(proposedFiles).length > 30
+    ? {
+        status: "merged" as const,
+        requiresManualReview: false,
+        mergedFiles: await formatHclRecord(proposedFiles, config.HCL_ENGINE_BIN),
+        conflicts: [],
+        addedKeys: Object.keys(proposedFiles),
+        skippedDuplicateKeys: [],
+        updatedKeys: [],
+        fileSummaries: Object.keys(proposedFiles).map((file) => ({
+          file,
+          action: "created" as const
+        })),
+        parseErrors: []
+      }
+    : await mergeHclFiles(
+        {
+          existingFiles,
+          proposedFiles,
+          resolutionMode: repoJustCreated ? "apply_approved_updates" : "safe_merge",
+          approvedBlockKeys: repoJustCreated ? ["file.README.md"] : undefined
+        },
+        config.HCL_ENGINE_BIN
+      );
 
   if (mergeRes.requiresManualReview) {
     throw new Error(
@@ -276,11 +654,17 @@ export async function provisionBlueprintRepository(
     );
   }
 
-  // Validate HCL templates when blueprint contains Terraform files
-  const hasTf = Object.keys(mergeRes.mergedFiles).some((k) => k.endsWith(".tf"));
-  if (hasTf && blueprint.region !== "global") {
+  // Validate HCL templates + paired shared module stacks when Level blueprint contains .tfvars
+  const hasTfvars = Object.keys(mergeRes.mergedFiles).some((k) => k.endsWith(".tfvars"));
+  if (hasTfvars && blueprint.region !== "global") {
+    const stackKey = blueprint.key.startsWith("level2-") ? "level2" : "ai-gateway";
+    const stackFormatted = await formatHclRecord(
+      buildSharedLevelStackFiles(stackKey),
+      config.HCL_ENGINE_BIN
+    );
     const val = await validateTerraformWorkspace({
       files: mergeRes.mergedFiles,
+      referencedModuleFiles: stackFormatted,
       region: blueprint.region,
       azureLocation: REGION_AZURE_LOCATIONS[blueprint.region][0],
       environment: "prd",
@@ -398,6 +782,7 @@ export async function provisionBatchBlueprintRepositories(
     createPullRequest?: boolean;
     storageAccountName?: string;
     federatedSubject?: string;
+    consentMirrorAllAvm?: boolean;
   }
 ): Promise<{
   results: BatchProvisionItemResult[];
@@ -430,7 +815,8 @@ export async function provisionBatchBlueprintRepositories(
         project: params.project,
         createPullRequest: params.createPullRequest ?? false,
         storageAccountName: params.storageAccountName,
-        federatedSubject: params.federatedSubject
+        federatedSubject: params.federatedSubject,
+        consentMirrorAllAvm: params.consentMirrorAllAvm
       });
       results.push({
         blueprintKey: key,

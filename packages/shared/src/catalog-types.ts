@@ -16,9 +16,13 @@ export interface CatalogOutputSpec {
   description: string;
 }
 
+export type AvmModuleType = "resource" | "pattern" | "utility";
+
 export interface AvmModuleCatalogEntry {
   catalogKey: string;
   resourceName: string;
+  moduleType?: AvmModuleType;
+  tfFileBase?: string;
   category: "Compute" | "Networking" | "Security" | "Storage" | "Monitoring" | "AI & ML" | "Databases" | "Governance";
   description: string;
   avmSource: string;

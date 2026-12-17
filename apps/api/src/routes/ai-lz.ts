@@ -17,7 +17,7 @@ import { resolveGitAdapter } from "../services/git/factory.js";
 import { registerWorkloadWithEnvironment } from "../services/landing-zone/hierarchy-service.js";
 import { recordAuditLog } from "../services/security/audit.js";
 import { requireRole, type AuthSession } from "../services/security/rbac.js";
-import { mergeHclFiles } from "../services/terraform/hcl-bridge.js";
+import { formatHclRecord, mergeHclFiles } from "../services/terraform/hcl-bridge.js";
 import { validateTerraformWorkspace } from "../services/terraform/validator.js";
 
 const gatewaySchema = z.object({
@@ -93,15 +93,20 @@ export function registerAiLandingZoneRoutes(
         { existingFiles: {}, proposedFiles: synth.files, resolutionMode: "safe_merge" },
         config.HCL_ENGINE_BIN
       );
+      const referencedModuleFiles = await formatHclRecord(
+        synth.referencedModuleFiles,
+        config.HCL_ENGINE_BIN
+      );
       const validation = await validateTerraformWorkspace({
         files: mergeResult.mergedFiles,
+        referencedModuleFiles,
         region: parsed.data.region,
         azureLocation: parsed.data.azureLocation,
         environment: parsed.data.environment,
         terraformBin: config.TERRAFORM_BIN,
         hclEngineBin: config.HCL_ENGINE_BIN
       });
-      return { ...synth, mergeResult, validation };
+      return { ...synth, referencedModuleFiles, mergeResult, validation };
     } catch (err) {
       return reply.code(400).send({ error: (err as Error).message });
     }
@@ -240,8 +245,13 @@ export function registerAiLandingZoneRoutes(
           { existingFiles: {}, proposedFiles: synth.files, resolutionMode: "safe_merge" },
           config.HCL_ENGINE_BIN
         );
+        const referencedModuleFiles = await formatHclRecord(
+          synth.referencedModuleFiles,
+          config.HCL_ENGINE_BIN
+        );
         const validation = await validateTerraformWorkspace({
           files: mergeResult.mergedFiles,
+          referencedModuleFiles,
           region: parsed.data.region,
           azureLocation: parsed.data.azureLocation,
           environment: parsed.data.environment,
@@ -262,7 +272,7 @@ export function registerAiLandingZoneRoutes(
                 : "agent_lz_standalone"
           });
         }
-        return { ...synth, mergeResult, validation };
+        return { ...synth, referencedModuleFiles, mergeResult, validation };
       } catch (err) {
         return reply.code(400).send({ error: (err as Error).message });
       }
@@ -283,8 +293,13 @@ export function registerAiLandingZoneRoutes(
           { existingFiles: {}, proposedFiles: synth.files, resolutionMode: "safe_merge" },
           config.HCL_ENGINE_BIN
         );
+        const referencedModuleFiles = await formatHclRecord(
+          synth.referencedModuleFiles,
+          config.HCL_ENGINE_BIN
+        );
         const validation = await validateTerraformWorkspace({
           files: mergeResult.mergedFiles,
+          referencedModuleFiles,
           region: parsed.data.region,
           azureLocation: parsed.data.azureLocation,
           environment: parsed.data.environment,
@@ -301,7 +316,7 @@ export function registerAiLandingZoneRoutes(
             architecturePattern: parsed.data.pattern
           });
         }
-        return { ...synth, mergeResult, validation };
+        return { ...synth, referencedModuleFiles, mergeResult, validation };
       } catch (err) {
         return reply.code(400).send({ error: (err as Error).message });
       }

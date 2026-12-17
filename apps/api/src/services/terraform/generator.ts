@@ -1,12 +1,14 @@
 import {
   deriveAllEnterpriseNames,
   isApprovedLocationForRegion,
+  resolveResourceFileBase,
   type AvmModuleCatalogEntry,
   type GenerateTerraformRequest
 } from "@tfai/shared";
+import { buildSharedModuleFolder } from "../avm/avm-sync-service.js";
 import { generateRepositoryAzurePipelineYaml } from "../pipeline/pipeline-generator.js";
 
-function toTfIdent(value: string): string {
+export function toTfIdent(value: string): string {
   return value.trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
 }
 
@@ -38,36 +40,109 @@ function inferTfType(fieldType: string): string {
   }
 }
 
-export interface SynthesizedTerraformBundle {
-  files: Record<string, string>;
-  derivedNames: ReturnType<typeof deriveAllEnterpriseNames>;
+export function resolveSharedModulesRepoUrl(conn?: {
+  provider: string;
+  organization: string;
+  project?: string | null;
+  baseUrl?: string;
+}): string {
+  if (!conn) {
+    return "https://github.com/enterprise/azure-shared-avm-enterprise-modules";
+  }
+  const cleanBase = (conn.baseUrl || "").replace(/\/+$/, "");
+  if (conn.provider === "gitea") {
+    const host = cleanBase || "http://localhost:3000";
+    return `${host}/${conn.organization}/azure-shared-avm-enterprise-modules`;
+  }
+  if (conn.provider === "azure_devops") {
+    const host = cleanBase || "https://dev.azure.com";
+    const proj = conn.project || "Platform";
+    return `${host}/${conn.organization}/${proj}/_git/azure-shared-avm-enterprise-modules`;
+  }
+  const ghHost = cleanBase && !cleanBase.includes("api.github.com")
+    ? cleanBase.replace(/\/api\/v3$/, "")
+    : "https://github.com";
+  return `${ghHost}/${conn.organization}/azure-shared-avm-enterprise-modules`;
 }
 
-export function synthesizeTerraformBundle(
+export function buildResourceTerraformModuleFile(
   moduleEntry: AvmModuleCatalogEntry,
-  req: GenerateTerraformRequest
-): SynthesizedTerraformBundle {
-  if (!isApprovedLocationForRegion(req.region, req.azureLocation)) {
-    throw new Error(
-      `Azure location '${req.azureLocation}' is not approved for enterprise region '${req.region}'.`
-    );
-  }
+  options?: { landingZoneLevel?: string; sharedModulesRepoUrl?: string }
+): { fileName: string; folderPath: string; tfContent: string } {
+  const fileBase = resolveResourceFileBase(moduleEntry.catalogKey, moduleEntry.tfFileBase);
+  const modIdent = toTfIdent(fileBase || moduleEntry.catalogKey);
+  const folderPath = buildSharedModuleFolder(moduleEntry);
+  const levelLabel = options?.landingZoneLevel || "level3";
+  const isUtility = moduleEntry.moduleType === "utility";
+  const isAzApi = moduleEntry.avmSource.endsWith("/azapi");
 
-  const derivedNames = deriveAllEnterpriseNames({
-    level: req.level,
-    region: req.region,
-    workloadKind: req.level === "level3" ? req.workloadKind ?? "app" : undefined,
-    application: req.application,
-    environment: req.environment,
-    component: req.component ?? "infrastructure"
-  });
+  const varBlocks = moduleEntry.inputsSchema
+    .map((field) => {
+      const varName = `${modIdent}_${toTfIdent(field.name)}`;
+      return `variable "${varName}" {
+  type        = ${inferTfType(field.type)}
+  description = ${JSON.stringify(field.description)}
+  default     = ${toHclLiteral(field.defaultValue ?? null)}
+}`;
+    })
+    .join("\n\n");
 
-  const modIdent = toTfIdent(moduleEntry.catalogKey);
-  const appSlug = req.application.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
-  const envSlug = req.environment.trim().toLowerCase();
-  const sourceMode = req.sourceMode ?? "official_avm";
+  const extraAttrs = buildResourceSpecificHclAttrs(moduleEntry.catalogKey, modIdent);
 
-  const versionsTf = `terraform {
+  const resourceNamePrefix = modIdent.replace(/_/g, "-").slice(0, 12);
+  const resourceNameExpr =
+    moduleEntry.catalogKey === "storage-account" || moduleEntry.catalogKey === "acr"
+      ? `replace("${resourceNamePrefix}\${var.application}\${var.region}\${var.environment}", "-", "")`
+      : `"${resourceNamePrefix}-\${local.name_prefix}"`;
+
+  const moduleBody = isUtility
+    ? `module "${modIdent}" {
+  source  = "${moduleEntry.avmSource}"
+  version = "${moduleEntry.pinnedVersion}"
+}`
+    : isAzApi || moduleEntry.moduleType === "pattern"
+      ? `module "${modIdent}" {
+  source  = "${moduleEntry.avmSource}"
+  version = "${moduleEntry.pinnedVersion}"
+
+  # Pattern / resource module inputs mapped from *.tfvars
+}`
+      : `resource "azurerm_resource_group" "workload" {
+  name     = "rg-\${local.name_prefix}"
+  location = var.location
+  tags     = local.mandatory_tags
+}
+
+module "${modIdent}" {
+  source  = "${moduleEntry.avmSource}"
+  version = "${moduleEntry.pinnedVersion}"
+
+  name                = ${resourceNameExpr}
+  location            = var.location
+${moduleEntry.catalogKey === "aks" || moduleEntry.catalogKey === "vnet" ? "  parent_id           = azurerm_resource_group.workload.id" : "  resource_group_name = azurerm_resource_group.workload.name"}
+${extraAttrs}
+  tags = local.mandatory_tags
+}`;
+
+  const outputsHcl =
+    !isUtility && moduleEntry.outputs.length > 0
+      ? moduleEntry.outputs
+          .map(
+            (o) => `output "${toTfIdent(o.name)}" {
+  description = ${JSON.stringify(o.description)}
+  value       = try(module.${modIdent}.resource_id, null)
+}`
+          )
+          .join("\n\n")
+      : `output "${modIdent}_module_source" {
+  description = "Pinned official Microsoft AVM module identifier"
+  value       = "${moduleEntry.avmSource}@${moduleEntry.pinnedVersion}"
+}`;
+
+  const tfContent = `# Resource Stack: ${fileBase}.tf (lives in azure-shared-avm-enterprise-modules/${folderPath})
+# Official AVM Module: ${moduleEntry.avmSource} (v${moduleEntry.pinnedVersion})
+
+terraform {
   required_version = ">= 1.13.0, < 2.0.0"
 
   backend "azurerm" {
@@ -85,9 +160,8 @@ export function synthesizeTerraformBundle(
     }
   }
 }
-`;
 
-  const providersTf = `provider "azurerm" {
+provider "azurerm" {
   features {
     key_vault {
       purge_soft_delete_on_destroy    = false
@@ -97,16 +171,32 @@ export function synthesizeTerraformBundle(
 }
 
 provider "azapi" {}
-`;
 
-  const baseVarsTf = `variable "application" {
+data "azurerm_client_config" "current" {}
+
+locals {
+  name_prefix = "\${var.application}-\${var.region}-\${var.environment}"
+  mandatory_tags = merge(
+    {
+      application        = var.application
+      environment        = var.environment
+      region             = var.region
+      landing_zone_level = ${JSON.stringify(levelLabel)}
+      managed_by         = "terraform"
+      cost_center        = var.cost_center
+    },
+    var.tags
+  )
+}
+
+variable "application" {
   type        = string
   description = "Enterprise application identifier."
 }
 
 variable "environment" {
   type        = string
-  description = "Target deployment environment (dev, uat, prd, or approved custom)."
+  description = "Target deployment environment."
 }
 
 variable "region" {
@@ -126,13 +216,66 @@ variable "cost_center" {
 
 variable "tags" {
   type        = map(string)
-  description = "Additional workload tags merged with mandatory enterprise governance tags."
+  description = "Additional workload tags merged with mandatory enterprise tags."
   default     = {}
 }
+
+${varBlocks}
+
+${moduleBody}
+
+${outputsHcl}
 `;
 
-  const moduleVarLines: string[] = [];
+  return { fileName: `${fileBase}.tf`, folderPath, tfContent };
+}
+
+export interface SynthesizedTerraformBundle {
+  files: Record<string, string>;
+  referencedModuleSource: string;
+  referencedModuleFiles: Record<string, string>;
+  derivedNames: ReturnType<typeof deriveAllEnterpriseNames>;
+}
+
+export function synthesizeTerraformBundle(
+  moduleEntry: AvmModuleCatalogEntry,
+  req: GenerateTerraformRequest,
+  options?: { sharedModulesRepoUrl?: string; adoProject?: string }
+): SynthesizedTerraformBundle {
+  if (!isApprovedLocationForRegion(req.region, req.azureLocation)) {
+    throw new Error(
+      `Azure location '${req.azureLocation}' is not approved for enterprise region '${req.region}'.`
+    );
+  }
+
+  const derivedNames = deriveAllEnterpriseNames({
+    level: req.level,
+    region: req.region,
+    workloadKind: req.level === "level3" ? req.workloadKind ?? "app" : undefined,
+    application: req.application,
+    environment: req.environment,
+    component: req.component ?? "infrastructure"
+  });
+
+  const fileBase = resolveResourceFileBase(moduleEntry.catalogKey, moduleEntry.tfFileBase);
+  const modIdent = toTfIdent(fileBase || moduleEntry.catalogKey);
+  const appSlug = req.application.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  const envSlug = req.environment.trim().toLowerCase();
+
+  const sharedRepoUrl =
+    options?.sharedModulesRepoUrl ||
+    "https://github.com/enterprise/azure-shared-avm-enterprise-modules";
+  const builtTf = buildResourceTerraformModuleFile(moduleEntry, {
+    landingZoneLevel: req.level,
+    sharedModulesRepoUrl: sharedRepoUrl
+  });
+  const referencedModuleSource = `${sharedRepoUrl}//${builtTf.folderPath}/${builtTf.fileName}`;
+
   const tfvarsLines: string[] = [
+    `# Target Repository Scope: ${req.level} (.tfvars-only configuration; no .tf files stored here)`,
+    `# Referenced Terraform Stack: ${referencedModuleSource}`,
+    `# Official AVM Module       : ${moduleEntry.avmSource} (v${moduleEntry.pinnedVersion})`,
+    "",
     `application = ${JSON.stringify(appSlug)}`,
     `environment = ${JSON.stringify(envSlug)}`,
     `region      = ${JSON.stringify(req.region)}`,
@@ -140,99 +283,23 @@ variable "tags" {
     `cost_center = ${JSON.stringify(req.costCenter)}`
   ];
 
-  const moduleInputAssignments: string[] = [];
-
   for (const field of moduleEntry.inputsSchema) {
     const varName = `${modIdent}_${toTfIdent(field.name)}`;
     const value =
       req.properties[field.name] !== undefined ? req.properties[field.name] : field.defaultValue;
-
-    moduleVarLines.push(`variable "${varName}" {
-  type        = ${inferTfType(field.type)}
-  description = ${JSON.stringify(field.description)}
-  default     = ${toHclLiteral(field.defaultValue ?? null)}
-}`);
-
     if (value !== undefined) {
       tfvarsLines.push(`${varName} = ${toHclLiteral(value)}`);
     }
-    moduleInputAssignments.push(`  ${field.name} = var.${varName}`);
   }
 
-  const variablesTf = `${baseVarsTf}\n${moduleVarLines.join("\n\n")}\n`;
-
-  const foundationBlock = `data "azurerm_client_config" "current" {}
-
-locals {
-  name_prefix = "\${var.application}-\${var.region}-\${var.environment}"
-  mandatory_tags = merge(
-    {
-      application        = var.application
-      environment        = var.environment
-      region             = var.region
-      landing_zone_level = ${JSON.stringify(req.level)}
-      managed_by         = "terraform"
-      cost_center        = var.cost_center
-    },
-    var.tags
-  )
-}
-
-resource "azurerm_resource_group" "workload" {
-  name     = "rg-\${local.name_prefix}"
-  location = var.location
-  tags     = local.mandatory_tags
-}
-`;
-
-  const moduleSourceBlock =
-    sourceMode === "enterprise_wrapper"
-      ? `  source  = "git::https://dev.azure.com/enterprise/_git/${moduleEntry.enterpriseWrapperPath}"`
-      : `  source  = "${moduleEntry.avmSource}"\n  version = "${moduleEntry.pinnedVersion}"`;
-
-  const resourceNamePrefix = modIdent.replace(/_/g, "-");
-  const resourceNameExpr =
-    moduleEntry.catalogKey === "storage-account" || moduleEntry.catalogKey === "acr"
-      ? `replace("${resourceNamePrefix}\${var.application}\${var.region}\${var.environment}", "-", "")`
-      : `"${resourceNamePrefix}-\${local.name_prefix}"`;
-
-  const extraAttrs = buildResourceSpecificHclAttrs(moduleEntry.catalogKey, modIdent, sourceMode);
-
-  const moduleBlock = `module "${modIdent}" {
-${moduleSourceBlock}
-
-  name                = ${resourceNameExpr}
-  location            = var.location
-${moduleEntry.catalogKey === "aks" || moduleEntry.catalogKey === "vnet" ? "  parent_id           = azurerm_resource_group.workload.id" : "  resource_group_name = azurerm_resource_group.workload.name"}
-${extraAttrs}
-  tags = local.mandatory_tags
-}
-`;
-
-  const mainTf = `${foundationBlock}\n${moduleBlock}`;
-
-  const outputsTf =
-    moduleEntry.outputs.length > 0
-      ? moduleEntry.outputs
-          .map(
-            (o) => `output "${toTfIdent(o.name)}" {
-  description = ${JSON.stringify(o.description)}
-  value       = try(module.${modIdent}.resource_id, null)
-}`
-          )
-          .join("\n\n") + "\n"
-      : `output "workload_resource_group_id" {
-  description = "Workload Resource Group ARM ID"
-  value       = azurerm_resource_group.workload.id
-}
-`;
-
-  const tfvarsPath = `environments/${envSlug}/terraform.tfvars`;
+  const tfvarsPath = `environments/${envSlug}/${fileBase}.tfvars`;
   const stateKeyTemplate = derivedNames.stateKey.replace(`/${envSlug}/`, "/<env>/");
   const readmeMd = `# ${derivedNames.repositoryName}
 
-Generated by **Enterprise Azure Terraform Automation Platform** using official pinned AVM modules.
+Configuration-only Enterprise Landing Zone repository (**\`.tfvars\` only — no \`.tf\` files**).
 
+- **Referenced Module Repository**: [${sharedRepoUrl}](${sharedRepoUrl})
+- **Referenced Stack File**: \`${builtTf.folderPath}/${builtTf.fileName}\`
 - **Landing Zone Level**: \`${req.level}\`
 - **Region**: \`${req.region}\` (\`${req.azureLocation}\`)
 - **State Key Pattern**: \`${stateKeyTemplate}\`
@@ -244,17 +311,18 @@ Generated by **Enterprise Azure Terraform Automation Platform** using official p
     region: req.region,
     workloadKind: req.level === "level3" ? req.workloadKind ?? "app" : undefined,
     application: req.application,
-    environments: ["dev", "uat", "prd"]
+    environments: ["dev", "uat", "prd"],
+    moduleStackPath: builtTf.folderPath,
+    adoProject: options?.adoProject
   });
 
   return {
     derivedNames,
+    referencedModuleSource,
+    referencedModuleFiles: {
+      [builtTf.fileName]: builtTf.tfContent
+    },
     files: {
-      "terraform/versions.tf": versionsTf,
-      "terraform/providers.tf": providersTf,
-      "terraform/variables.tf": variablesTf,
-      "terraform/main.tf": mainTf,
-      "terraform/outputs.tf": outputsTf,
       [tfvarsPath]: tfvarsLines.join("\n") + "\n",
       "pipelines/azure-pipelines.yml": pipelineYaml.yamlContent,
       "README.md": readmeMd
@@ -262,14 +330,7 @@ Generated by **Enterprise Azure Terraform Automation Platform** using official p
   };
 }
 
-function buildResourceSpecificHclAttrs(
-  catalogKey: string,
-  modIdent: string,
-  sourceMode: "official_avm" | "enterprise_wrapper"
-): string {
-  if (sourceMode === "enterprise_wrapper") {
-    return `  # Enterprise wrapper enforces diagnostics, managed identity, and private networking defaults`;
-  }
+function buildResourceSpecificHclAttrs(catalogKey: string, modIdent: string): string {
   switch (catalogKey) {
     case "aks":
       return `  kubernetes_version        = var.${modIdent}_kubernetes_version
@@ -288,6 +349,17 @@ function buildResourceSpecificHclAttrs(
     name       = "system"
     vm_size    = var.${modIdent}_system_node_vm_size
     node_count = var.${modIdent}_system_node_count
+  }`;
+    case "virtual-machines":
+    case "avm-res-compute-virtualmachine":
+      return `  sku_size                   = var.${modIdent}_sku_size
+  os_type                    = var.${modIdent}_os_type
+  zone                       = var.${modIdent}_zone
+  admin_username             = var.${modIdent}_admin_username
+  encryption_at_host_enabled = var.${modIdent}_encryption_at_host_enabled
+
+  managed_identities = {
+    system_assigned = true
   }`;
     case "vnet":
       return `  address_space = var.${modIdent}_address_space`;
@@ -320,6 +392,6 @@ function buildResourceSpecificHclAttrs(
   public_network_access_enabled = var.${modIdent}_public_network_access_enabled
   local_auth_enabled            = false`;
     default:
-      return `  # Pinned official AVM module configuration`;
+      return `  enable_telemetry = true`;
   }
 }

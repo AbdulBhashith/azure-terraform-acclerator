@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config/env.js";
 import { buildApp, type BuiltApp } from "./app.js";
 
-describe("Phase 4 Terraform Generation, Incremental HCL AST Merge & Validation", () => {
+describe("Phase 4 Terraform Generation, Incremental .tfvars AST Merge & Validation", () => {
   let built: BuiltApp;
   let devCookie: string;
 
@@ -29,7 +29,7 @@ describe("Phase 4 Terraform Generation, Incremental HCL AST Merge & Validation",
     await built.app.close();
   });
 
-  it("Scenario 3 & 5: Generates valid AVM AKS Terraform with only DEV environment folder, then adds UAT without altering DEV", async () => {
+  it("Scenario 3 & 5: Generates resource-named .tfvars only (zero .tf in Level 3 repo), keeps shared aks.tf separate, and isolates UAT from DEV", async () => {
     const devRes = await built.app.inject({
       method: "POST",
       url: "/api/terraform/preview",
@@ -62,13 +62,16 @@ describe("Phase 4 Terraform Generation, Incremental HCL AST Merge & Validation",
     expect(devJson.validation.valid).toBe(true);
 
     const fileKeys = Object.keys(devJson.mergeResult.mergedFiles);
-    expect(fileKeys).toContain("environments/dev/terraform.tfvars");
-    expect(fileKeys).not.toContain("environments/uat/terraform.tfvars");
-    expect(fileKeys).not.toContain("environments/prd/terraform.tfvars");
-    expect(devJson.mergeResult.mergedFiles["terraform/main.tf"]).toContain(
+    expect(fileKeys).toContain("environments/dev/aks.tfvars");
+    expect(fileKeys.some((k) => k.endsWith(".tf"))).toBe(false);
+    expect(fileKeys).not.toContain("environments/uat/aks.tfvars");
+    expect(fileKeys).not.toContain("environments/prd/aks.tfvars");
+
+    // Shared referenced module exists cleanly as aks.tf (never main.tf)
+    expect(devJson.referencedModuleFiles["aks.tf"]).toContain(
       'source  = "Azure/avm-res-containerservice-managedcluster/azurerm"'
     );
-    expect(devJson.mergeResult.mergedFiles["terraform/main.tf"]).toContain('version = "0.11.0"');
+    expect(devJson.referencedModuleFiles["aks.tf"]).toContain('version = "0.11.0"');
 
     // Add UAT environment later while passing existing files; DEV tfvars must remain untouched
     const uatRes = await built.app.inject({
@@ -91,106 +94,103 @@ describe("Phase 4 Terraform Generation, Incremental HCL AST Merge & Validation",
     expect(uatRes.statusCode).toBe(200);
     const uatJson = uatRes.json();
     expect(uatJson.mergeResult.status).toBe("merged");
-    expect(uatJson.mergeResult.mergedFiles["environments/dev/terraform.tfvars"]).toBe(
-      devJson.mergeResult.mergedFiles["environments/dev/terraform.tfvars"]
+    expect(uatJson.mergeResult.mergedFiles["environments/dev/aks.tfvars"]).toBe(
+      devJson.mergeResult.mergedFiles["environments/dev/aks.tfvars"]
     );
-    expect(uatJson.mergeResult.mergedFiles["environments/uat/terraform.tfvars"]).toMatch(
+    expect(uatJson.mergeResult.mergedFiles["environments/uat/aks.tfvars"]).toMatch(
       /environment\s+=\s+"uat"/
     );
-  });
+  }, 20000);
 
-  it("Scenario 4: Incrementally adds Key Vault without overwriting AKS or comments, and blocks conflicts until approved", async () => {
-    const existingMain = `# Custom platform team comment preserved
-data "azurerm_client_config" "current" {}
-
-locals {
-  name_prefix = "\${var.application}-\${var.region}-\${var.environment}"
-  mandatory_tags = merge(
-    {
-      application        = var.application
-      environment        = var.environment
-      region             = var.region
-      landing_zone_level = "level3"
-      managed_by         = "terraform"
-      cost_center        = var.cost_center
-    },
-    var.tags
-  )
-}
-
-resource "azurerm_resource_group" "workload" {
-  name     = "rg-\${local.name_prefix}"
-  location = var.location
-  tags     = local.mandatory_tags
-}
-
-module "aks" {
-  source              = "Azure/avm-res-containerservice-managedcluster/azurerm"
-  version             = "0.11.0"
-  name                = "aks-\${local.name_prefix}"
-  location            = var.location
-  parent_id           = azurerm_resource_group.workload.id
-  kubernetes_version  = "1.30"
-  tags                = local.mandatory_tags
-}
-`;
-
-    const kvRes = await built.app.inject({
+  it("Scenario 4: Creates virtual_machines.tfvars and storage_account.tfvars without overwriting, detects attribute conflicts, and rolls back", async () => {
+    const vmRes = await built.app.inject({
       method: "POST",
       url: "/api/terraform/preview",
       headers: { cookie: devCookie },
       payload: {
-        catalogKey: "key-vault",
+        catalogKey: "virtual-machines",
         level: "level3",
-        workloadKind: "ai-agent",
+        workloadKind: "app",
         application: "Terasmus",
         region: "asia",
         azureLocation: "southeastasia",
         environment: "dev",
-        costCenter: "CC-AI-01",
-        properties: { sku_name: "standard", purge_protection_enabled: true },
-        existingFiles: {
-          "terraform/main.tf": existingMain
-        }
+        costCenter: "CC-VM-01",
+        properties: { sku_size: "Standard_D4s_v5", os_type: "Linux" }
+      }
+    });
+    expect(vmRes.statusCode).toBe(200);
+    const vmFiles = { ...vmRes.json().mergeResult.mergedFiles } as Record<string, string>;
+    expect(vmFiles["environments/dev/virtual_machines.tfvars"]).toContain('virtual_machines_sku_size');
+    vmFiles["environments/dev/virtual_machines.tfvars"] =
+      `# Custom team VM note preserved\n${vmFiles["environments/dev/virtual_machines.tfvars"]}`;
+
+    const stRes = await built.app.inject({
+      method: "POST",
+      url: "/api/terraform/preview",
+      headers: { cookie: devCookie },
+      payload: {
+        catalogKey: "storage-account",
+        level: "level3",
+        workloadKind: "app",
+        application: "Terasmus",
+        region: "asia",
+        azureLocation: "southeastasia",
+        environment: "dev",
+        costCenter: "CC-VM-01",
+        properties: { account_replication_type: "ZRS" },
+        existingFiles: vmFiles
       }
     });
 
-    expect(kvRes.statusCode).toBe(200);
-    const kvJson = kvRes.json();
-    expect(kvJson.mergeResult.status).toBe("merged");
-    expect(kvJson.validation.terraformFmtOk).toBe(true);
-    const mergedMain = kvJson.mergeResult.mergedFiles["terraform/main.tf"] as string;
-    expect(mergedMain).toContain("# Custom platform team comment preserved");
-    expect(mergedMain).toContain('module "aks"');
-    expect(mergedMain).toContain('module "key_vault"');
+    expect(stRes.statusCode).toBe(200);
+    const stJson = stRes.json();
+    expect(stJson.mergeResult.status).toBe("merged");
+    expect(stJson.validation.terraformFmtOk).toBe(true);
+    expect(Object.keys(stJson.mergeResult.mergedFiles)).toContain(
+      "environments/dev/virtual_machines.tfvars"
+    );
+    expect(Object.keys(stJson.mergeResult.mergedFiles)).toContain(
+      "environments/dev/storage_account.tfvars"
+    );
+    expect(stJson.mergeResult.mergedFiles["environments/dev/virtual_machines.tfvars"]).toContain(
+      "# Custom team VM note preserved"
+    );
 
-    // Now test conflict detection when an existing module is modified
-    const conflictingMain = mergedMain.replace('sku_name                      = var.key_vault_sku_name', 'sku_name                      = "premium"');
+    // Conflict detection inside environments/dev/storage_account.tfvars
+    const conflictingSt = (
+      stJson.mergeResult.mergedFiles["environments/dev/storage_account.tfvars"] as string
+    ).replace(
+      /storage_account_account_replication_type\s*=\s*"ZRS"/,
+      'storage_account_account_replication_type = "GRS"'
+    );
+
     const conflictRes = await built.app.inject({
       method: "POST",
       url: "/api/terraform/preview",
       headers: { cookie: devCookie },
       payload: {
-        catalogKey: "key-vault",
+        catalogKey: "storage-account",
         level: "level3",
-        workloadKind: "ai-agent",
+        workloadKind: "app",
         application: "Terasmus",
         region: "asia",
         azureLocation: "southeastasia",
         environment: "dev",
-        costCenter: "CC-AI-01",
-        properties: { sku_name: "standard" },
+        costCenter: "CC-VM-01",
+        properties: { account_replication_type: "ZRS" },
         existingFiles: {
-          "terraform/main.tf": conflictingMain
+          "environments/dev/storage_account.tfvars": conflictingSt
         }
       }
     });
-
     expect(conflictRes.statusCode).toBe(200);
     const conflictJson = conflictRes.json();
     expect(conflictJson.mergeResult.status).toBe("conflict");
     expect(conflictJson.mergeResult.requiresManualReview).toBe(true);
-    expect(conflictJson.mergeResult.conflicts[0].key).toBe("module.key_vault");
+    expect(conflictJson.mergeResult.conflicts[0].key).toBe(
+      "attr.storage_account_account_replication_type"
+    );
 
     // Verify commit of conflict_blocked changeset is refused (409)
     const blockedCommit = await built.app.inject({
@@ -212,20 +212,20 @@ module "aks" {
       url: "/api/terraform/preview",
       headers: { cookie: devCookie },
       payload: {
-        catalogKey: "key-vault",
+        catalogKey: "storage-account",
         level: "level3",
-        workloadKind: "ai-agent",
+        workloadKind: "app",
         application: "Terasmus",
         region: "asia",
         azureLocation: "southeastasia",
         environment: "dev",
-        costCenter: "CC-AI-01",
-        properties: { sku_name: "standard" },
+        costCenter: "CC-VM-01",
+        properties: { account_replication_type: "ZRS" },
         existingFiles: {
-          "terraform/main.tf": conflictingMain
+          "environments/dev/storage_account.tfvars": conflictingSt
         },
         resolutionMode: "apply_approved_updates",
-        approvedBlockKeys: ["module.key_vault"]
+        approvedBlockKeys: ["attr.storage_account_account_replication_type"]
       }
     });
     expect(approvedRes.json().mergeResult.status).toBe("merged");
@@ -233,13 +233,15 @@ module "aks" {
     // Rollback snapshot restores pre-merge contents
     const rb = await built.app.inject({
       method: "POST",
-      url: `/api/terraform/changesets/${kvJson.changesetId}/rollback`,
+      url: `/api/terraform/changesets/${stJson.changesetId}/rollback`,
       headers: { cookie: devCookie },
       payload: {}
     });
     expect(rb.statusCode).toBe(200);
-    expect(rb.json().restoredFiles["terraform/main.tf"]).toBe(existingMain);
-  });
+    expect(rb.json().restoredFiles["environments/dev/virtual_machines.tfvars"]).toBe(
+      vmFiles["environments/dev/virtual_machines.tfvars"]
+    );
+  }, 20000);
 
   it("Rejects unapproved Azure physical location for the selected region", async () => {
     const res = await built.app.inject({

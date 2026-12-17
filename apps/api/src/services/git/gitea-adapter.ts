@@ -315,21 +315,34 @@ export class GiteaAdapter implements GitProviderAdapter {
       return { commitSha: "no-changes" };
     }
 
-    const res = await this.request<{ commit?: { sha?: string; html_url?: string } }>(
-      `/repos/${owner}/${repo}/contents`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          branch,
-          message,
-          files
-        })
-      }
-    );
+    const BATCH_SIZE = 50;
+    let lastCommitSha = "";
+    let lastUrl: string | undefined;
+
+    for (let i = 0; i < files.length; i += BATCH_SIZE) {
+      const batch = files.slice(i, i + BATCH_SIZE);
+      const batchMsg =
+        files.length > BATCH_SIZE
+          ? `${message} (part ${Math.floor(i / BATCH_SIZE) + 1}/${Math.ceil(files.length / BATCH_SIZE)})`
+          : message;
+      const res = await this.request<{ commit?: { sha?: string; html_url?: string } }>(
+        `/repos/${owner}/${repo}/contents`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            branch,
+            message: batchMsg,
+            files: batch
+          })
+        }
+      );
+      lastCommitSha = res.commit?.sha ?? lastCommitSha;
+      lastUrl = res.commit?.html_url ?? lastUrl;
+    }
 
     return {
-      commitSha: res.commit?.sha ?? "",
-      url: res.commit?.html_url
+      commitSha: lastCommitSha,
+      url: lastUrl
     };
   }
 

@@ -70,7 +70,8 @@ describe("Phase 9 Enterprise Hardening, Production Guardrails & Full Catalog Swe
   it("generates valid, terraform-fmt-clean, secret-free HCL for every registered AVM catalog module", async () => {
     const listRes = await built.app.inject({ method: "GET", url: "/api/catalog/modules" });
     const modules = listRes.json().modules as Array<{ catalogKey: string }>;
-    expect(modules.length).toBeGreaterThanOrEqual(14);
+    expect(modules.length).toBeGreaterThanOrEqual(15);
+    expect(modules.some((m) => m.catalogKey === "virtual-machines")).toBe(true);
 
     for (const mod of modules) {
       const previewRes = await built.app.inject({
@@ -91,6 +92,7 @@ describe("Phase 9 Enterprise Hardening, Production Guardrails & Full Catalog Swe
       });
       expect(previewRes.statusCode).toBe(200);
       const body = previewRes.json();
+      expect(Object.keys(body.mergeResult.mergedFiles).some((k) => k.endsWith(".tf"))).toBe(false);
       expect(body.validation.hclSyntaxValid).toBe(true);
       expect(body.validation.terraformFmtOk).toBe(true);
       expect(body.validation.secretScanPassed).toBe(true);

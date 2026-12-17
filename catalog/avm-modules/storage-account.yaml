@@ -1,5 +1,7 @@
 catalogKey: storage-account
 resourceName: Azure Storage Account
+moduleType: resource
+tfFileBase: storage_account
 category: Storage
 description: Enterprise Storage Account built on AVM with TLS 1.2+, shared keys disabled, blob versioning, and private endpoints.
 avmSource: Azure/avm-res-storage-storageaccount/azurerm

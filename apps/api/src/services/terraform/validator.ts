@@ -15,6 +15,7 @@ const execFileAsync = promisify(execFile);
 
 export async function validateTerraformWorkspace(params: {
   files: Record<string, string>;
+  referencedModuleFiles?: Record<string, string>;
   region: RegionalZone;
   azureLocation: string;
   environment: string;
@@ -22,12 +23,16 @@ export async function validateTerraformWorkspace(params: {
   hclEngineBin?: string;
   runTerraformValidate?: boolean;
 }): Promise<ValidationReport> {
-  const inspection = await inspectHclFiles(params.files, params.hclEngineBin);
+  const combinedHclInspect: Record<string, string> = { ...params.files };
+  for (const [k, v] of Object.entries(params.referencedModuleFiles ?? {})) {
+    combinedHclInspect[`_shared_module/${k}`] = v;
+  }
+  const inspection = await inspectHclFiles(combinedHclInspect, params.hclEngineBin);
   const hclSyntaxValid = inspection.parseErrors.length === 0;
 
   // Secret scan across every file
   const secretFindings: Array<{ file: string; rule: string; line: number }> = [];
-  for (const [filePath, content] of Object.entries(params.files)) {
+  for (const [filePath, content] of Object.entries(combinedHclInspect)) {
     const matches = scanForPotentialSecrets(content);
     for (const m of matches) {
       secretFindings.push({ file: filePath, rule: m.rule, line: m.line });
@@ -35,9 +40,9 @@ export async function validateTerraformWorkspace(params: {
   }
   const secretScanPassed = secretFindings.length === 0;
 
-  // Enterprise policy guardrails
-  const tfContent = Object.entries(params.files)
-    .filter(([k]) => k.endsWith(".tf") || k.endsWith(".tfvars"))
+  // Enterprise policy guardrails across config .tfvars + referenced shared module .tf
+  const tfContent = Object.entries(combinedHclInspect)
+    .filter(([k]) => k.endsWith(".tf") || k.endsWith(".tfvars") || k.endsWith(".yaml"))
     .map(([, v]) => v)
     .join("\n");
 
@@ -81,15 +86,17 @@ export async function validateTerraformWorkspace(params: {
   let terraformValidateOutput = "";
 
   try {
-    for (const [relPath, content] of Object.entries(params.files)) {
+    for (const [relPath, content] of Object.entries(combinedHclInspect)) {
       const fullPath = path.join(tempDir, relPath);
       fs.mkdirSync(path.dirname(fullPath), { recursive: true });
       fs.writeFileSync(fullPath, content, "utf8");
     }
 
-    const tfSubDir = fs.existsSync(path.join(tempDir, "terraform"))
-      ? path.join(tempDir, "terraform")
-      : tempDir;
+    const tfSubDir = fs.existsSync(path.join(tempDir, "_shared_module"))
+      ? path.join(tempDir, "_shared_module")
+      : fs.existsSync(path.join(tempDir, "terraform"))
+        ? path.join(tempDir, "terraform")
+        : tempDir;
 
     try {
       await execFileAsync(params.terraformBin, ["fmt", "-check", "-recursive", "-no-color"], {
