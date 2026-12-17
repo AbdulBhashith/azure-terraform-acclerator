@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Layout } from "./components/Layout";
 import { DashboardPage } from "./pages/DashboardPage";
 import { GitOperationsPage } from "./pages/GitOperationsPage";
+import { ResourceCatalogPage } from "./pages/ResourceCatalogPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { PhasePlaceholderPage } from "./pages/PhasePlaceholderPage";
 
@@ -35,16 +36,7 @@ export function App() {
                 />
               }
             />
-            <Route
-              path="catalog"
-              element={
-                <PhasePlaceholderPage
-                  title="Azure Verified Modules (AVM) Catalog"
-                  phase="Phase 3"
-                  description="Browse pinned official Microsoft AVM modules, enterprise wrappers, required inputs, and security defaults."
-                />
-              }
-            />
+            <Route path="catalog" element={<ResourceCatalogPage />} />
             <Route
               path="workloads"
               element={

@@ -5,6 +5,7 @@ import type { AppConfig } from "./config/env.js";
 import type { DatabaseContext } from "./db/database.js";
 import { initializeDatabase } from "./db/database.js";
 import { seedBaselineData } from "./db/seed.js";
+import { syncCatalogFromDisk } from "./services/catalog/catalog-service.js";
 import {
   SESSION_COOKIE_NAME,
   verifySessionToken,
@@ -12,6 +13,7 @@ import {
 } from "./services/security/rbac.js";
 import { registerAuditRoutes } from "./routes/audit.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerDashboardRoutes } from "./routes/dashboard.js";
 import { registerEnvironmentRoutes } from "./routes/environments.js";
 import { registerGitRoutes } from "./routes/git.js";
@@ -26,6 +28,7 @@ export interface BuiltApp {
 export async function buildApp(config: AppConfig): Promise<BuiltApp> {
   const dbCtx = await initializeDatabase(config);
   await seedBaselineData(dbCtx.db);
+  await syncCatalogFromDisk(dbCtx.db);
 
   const app = Fastify({ logger: config.NODE_ENV !== "test" });
 
@@ -56,6 +59,7 @@ export async function buildApp(config: AppConfig): Promise<BuiltApp> {
   registerAuditRoutes(app, dbCtx.db);
   registerNamingRoutes(app);
   registerGitRoutes(app, dbCtx.db, config);
+  registerCatalogRoutes(app, dbCtx.db);
 
   return { app, dbCtx };
 }

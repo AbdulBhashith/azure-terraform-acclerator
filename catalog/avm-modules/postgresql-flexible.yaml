@@ -1,0 +1,65 @@
+catalogKey: postgresql-flexible
+resourceName: Azure Database for PostgreSQL Flexible Server
+category: Databases
+description: Managed PostgreSQL Flexible Server built on AVM with private VNet delegation, Entra auth, and customer encryption controls.
+avmSource: Azure/avm-res-dbforpostgresql-flexibleserver/azurerm
+pinnedVersion: "0.3.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/postgresql-flexible?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: sku_name
+    label: PostgreSQL SKU
+    type: select
+    required: true
+    defaultValue: GP_Standard_D2ds_v4
+    options: ["B_Standard_B2s", "GP_Standard_D2ds_v4", "GP_Standard_D4ds_v4", "MO_Standard_E4ds_v4"]
+    description: Approved Flexible Server compute tier.
+    group: core
+  - name: version
+    label: PostgreSQL Major Version
+    type: select
+    required: true
+    defaultValue: "16"
+    options: ["15", "16"]
+    description: Engine major version.
+    group: core
+  - name: storage_mb
+    label: Storage Size (MB)
+    type: select
+    required: true
+    defaultValue: "32768"
+    options: ["32768", "65536", "131072", "262144"]
+    description: Provisioned storage capacity in MB.
+    group: core
+  - name: zone
+    label: Availability Zone
+    type: select
+    required: false
+    defaultValue: "1"
+    options: ["1", "2", "3"]
+    description: Primary availability zone.
+    group: core
+enterpriseDefaults:
+  public_network_access_enabled: false
+  diagnostic_settings_enabled: true
+securityControls:
+  - Public network access disabled (delegated subnet + private DNS)
+  - Entra ID authentication enabled
+outputs:
+  - name: postgresql_id
+    description: Flexible Server resource ID
+  - name: postgresql_fqdn
+    description: Private FQDN
+dependencies:
+  - vnet
+  - log-analytics
+exampleHcl: |
+  module "postgresql" {
+    source              = "Azure/avm-res-dbforpostgresql-flexibleserver/azurerm"
+    version             = "0.3.0"
+    name                = "psql-terasmus-asia-dev"
+    location            = var.location
+    resource_group_name = azurerm_resource_group.workload.name
+    sku_name            = "GP_Standard_D2ds_v4"
+  }

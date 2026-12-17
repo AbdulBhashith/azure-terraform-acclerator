@@ -1,0 +1,30 @@
+version: "1.0.0"
+mandatoryTags:
+  - application
+  - environment
+  - region
+  - landing_zone_level
+  - managed_by
+  - cost_center
+approvedRegions:
+  americas:
+    - eastus2
+    - centralus
+    - westus2
+    - canadacentral
+  asia:
+    - southeastasia
+    - eastasia
+    - japaneast
+    - koreacentral
+  australia:
+    - australiaeast
+    - australiasoutheast
+securityBaseline:
+  requireManagedIdentity: true
+  requireDiagnosticSettings: true
+  requirePrivateNetworkingInPrd: true
+  minimumTlsVersion: "TLS1_2"
+  disableSharedStorageKeys: true
+  requireKeyVaultPurgeProtection: true
+  aiDisableLocalAuth: true

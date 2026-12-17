@@ -1,5 +1,6 @@
 import type {
   AuditLogEntry,
+  AvmModuleCatalogEntry,
   DashboardSummary,
   EnvironmentConfig,
   GitAuthMethod,
@@ -167,5 +168,13 @@ export const api = {
     apiRequest<{ pullRequest: PullRequestRecord }>(`/api/git/pull-requests/${id}/sync`, {
       method: "POST",
       body: JSON.stringify(payload)
-    })
+    }),
+  listCatalogModules: (params?: { category?: string; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.category) qs.set("category", params.category);
+    if (params?.search) qs.set("search", params.search);
+    const q = qs.toString();
+    return apiRequest<{ modules: AvmModuleCatalogEntry[] }>(`/api/catalog/modules${q ? `?${q}` : ""}`);
+  },
+  getCatalogPolicies: () => apiRequest<{ guardrails: Record<string, unknown> }>("/api/catalog/policies")
 };

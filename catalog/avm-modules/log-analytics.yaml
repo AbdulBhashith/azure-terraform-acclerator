@@ -1,0 +1,50 @@
+catalogKey: log-analytics
+resourceName: Log Analytics Workspace
+category: Monitoring
+description: Centralized regional or workload Log Analytics Workspace provisioned via AVM for diagnostic logs and telemetry.
+avmSource: Azure/avm-res-operationalinsights-workspace/azurerm
+pinnedVersion: "0.8.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/log-analytics?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: sku
+    label: Workspace SKU
+    type: select
+    required: true
+    defaultValue: PerGB2018
+    options: ["PerGB2018", "CapacityReservation"]
+    description: Log Analytics billing SKU.
+    group: core
+  - name: retention_in_days
+    label: Log Retention (Days)
+    type: number
+    required: true
+    defaultValue: 90
+    description: Log retention window (30 to 730 days).
+    group: diagnostics
+  - name: internet_ingestion_enabled
+    label: Public Ingestion Enabled
+    type: boolean
+    required: false
+    defaultValue: false
+    description: Prefer Azure Monitor Private Link Scope (AMPLS) in production.
+    group: networking
+enterpriseDefaults:
+  daily_quota_gb: -1
+securityControls:
+  - Minimum 90-day enterprise log retention
+outputs:
+  - name: workspace_id
+    description: Log Analytics Workspace ARM resource ID
+  - name: workspace_customer_id
+    description: Workspace GUID for agent/diagnostic binding
+dependencies: []
+exampleHcl: |
+  module "log_analytics" {
+    source              = "Azure/avm-res-operationalinsights-workspace/azurerm"
+    version             = "0.8.0"
+    name                = "log-terasmus-asia-dev"
+    location            = var.location
+    resource_group_name = azurerm_resource_group.workload.name
+  }

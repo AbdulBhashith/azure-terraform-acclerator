@@ -1,0 +1,47 @@
+catalogKey: cosmosdb
+resourceName: Azure Cosmos DB Account
+category: Databases
+description: NoSQL database account via AVM for AI agent state, chat memory, and APIM token usage tracking with local auth disabled.
+avmSource: Azure/avm-res-documentdb-databaseaccount/azurerm
+pinnedVersion: "0.13.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/cosmosdb?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: consistency_level
+    label: Default Consistency Level
+    type: select
+    required: true
+    defaultValue: Session
+    options: ["Session", "BoundedStaleness", "Strong", "Eventual"]
+    description: Consistency guarantee for Cosmos DB operations.
+    group: core
+  - name: public_network_access_enabled
+    label: Public Network Access
+    type: boolean
+    required: true
+    defaultValue: false
+    description: Disable public endpoint access in favor of Private Endpoints.
+    group: networking
+enterpriseDefaults:
+  local_authentication_disabled: true
+  diagnostic_settings_enabled: true
+securityControls:
+  - Primary/secondary keys disabled (Entra Data Plane RBAC only)
+  - Private Endpoint and diagnostic logging enforced
+outputs:
+  - name: cosmosdb_id
+    description: Cosmos DB account ARM resource ID
+  - name: cosmosdb_endpoint
+    description: Cosmos DB account URI
+dependencies:
+  - vnet
+  - log-analytics
+exampleHcl: |
+  module "cosmosdb" {
+    source              = "Azure/avm-res-documentdb-databaseaccount/azurerm"
+    version             = "0.13.0"
+    name                = "cosmos-terasmus-asia-dev"
+    location            = var.location
+    resource_group_name = azurerm_resource_group.workload.name
+  }

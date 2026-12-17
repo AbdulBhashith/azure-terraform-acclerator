@@ -1,0 +1,63 @@
+catalogKey: aiml-landing-zone-pattern
+resourceName: Traditional AI/ML Landing Zone Pattern (AVM)
+category: AI & ML
+description: Official Microsoft AVM Pattern module for traditional AI & Machine Learning landing zones with spoke VNet, peering, private endpoints, and monitoring.
+avmSource: Azure/avm-ptn-aiml-landing-zone/azurerm
+pinnedVersion: "0.5.3"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/aiml-landing-zone?ref=v1.0.0
+isAiLzReference: true
+upstreamRepo: https://github.com/Azure/terraform-azurerm-avm-ptn-aiml-landing-zone
+upstreamRef: v0.5.3
+license: MIT
+inputsSchema:
+  - name: vnet_address_space
+    label: Spoke VNet Address Space
+    type: string_array
+    required: true
+    defaultValue: ["192.168.0.0/20"]
+    description: Address space for the AI/ML landing zone spoke network.
+    group: networking
+  - name: hub_vnet_resource_id
+    label: Level 2 Regional Hub VNet ID (Optional)
+    type: string
+    required: false
+    defaultValue: ""
+    description: Regional Level 2 Hub VNet ARM ID for automated hub-spoke peering.
+    group: networking
+  - name: deploy_ai_foundry
+    label: Deploy Microsoft Foundry / AI Hub
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Provision Foundry / AI Services inside the landing zone.
+    group: core
+  - name: deploy_ai_search
+    label: Deploy Azure AI Search
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Provision private Azure AI Search for RAG / ML indexing.
+    group: core
+enterpriseDefaults:
+  enable_diagnostic_settings: true
+  flag_platform_landing_zone: true
+securityControls:
+  - Private-by-default AI services with private DNS zone integration
+  - Hub-spoke peering to Level 2 regional foundation
+outputs:
+  - name: vnet_id
+    description: Provisioned AI/ML spoke VNet resource ID
+  - name: ai_foundry_id
+    description: AI Hub / Foundry resource ID
+dependencies:
+  - log-analytics
+exampleHcl: |
+  module "aiml_landing_zone" {
+    source              = "Azure/avm-ptn-aiml-landing-zone/azurerm"
+    version             = "0.5.3"
+    resource_group_name = azurerm_resource_group.workload.name
+    location            = var.location
+    vnet_definition = {
+      address_space = ["192.168.0.0/20"]
+    }
+  }

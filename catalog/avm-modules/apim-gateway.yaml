@@ -1,0 +1,66 @@
+catalogKey: apim-gateway
+resourceName: Azure API Management (AI Gateway Core)
+category: AI & ML
+description: Regional AI Gateway APIM service built on AVM for model routing, token rate limiting, auth, and telemetry.
+avmSource: Azure/avm-res-apimanagement-service/azurerm
+pinnedVersion: "0.10.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/apim-gateway?ref=v1.0.0
+isAiLzReference: true
+upstreamRepo: https://github.com/Azure/terraform-ai-gateway-landing-zone
+upstreamRef: v1.0.3
+license: MIT
+inputsSchema:
+  - name: sku_name
+    label: APIM SKU
+    type: select
+    required: true
+    defaultValue: StandardV2_1
+    options: ["Developer_1", "StandardV2_1", "Premium_1", "PremiumV2_1"]
+    description: Approved APIM tier supporting VNet integration / private endpoint and LLM policies.
+    group: core
+  - name: publisher_name
+    label: Platform Owner Name
+    type: string
+    required: true
+    defaultValue: "Enterprise AI Platform"
+    description: API Management publisher organization name.
+    group: core
+  - name: publisher_email
+    label: Platform Owner Email
+    type: string
+    required: true
+    defaultValue: "ai-platform@enterprise.local"
+    description: Alert and gateway contact email.
+    group: core
+  - name: virtual_network_type
+    label: VNet Isolation Mode
+    type: select
+    required: true
+    defaultValue: Internal
+    options: ["Internal", "External"]
+    description: Internal VNet injection for private enterprise AI gateway traffic.
+    group: networking
+enterpriseDefaults:
+  managed_identity_type: SystemAssigned
+  diagnostic_settings_enabled: true
+securityControls:
+  - TLS 1.2+ enforced on gateway and backend connections
+  - Entra JWT validation & token-limit policy fragments attached
+outputs:
+  - name: apim_id
+    description: APIM resource ID
+  - name: apim_gateway_url
+    description: Regional AI Gateway URL consumed by Level 3 workloads
+dependencies:
+  - vnet
+  - key-vault
+  - log-analytics
+exampleHcl: |
+  module "apim_gateway" {
+    source              = "Azure/avm-res-apimanagement-service/azurerm"
+    version             = "0.10.0"
+    name                = "apim-aigw-asia-prd"
+    location            = var.location
+    resource_group_name = azurerm_resource_group.platform.name
+    sku_name            = "StandardV2_1"
+  }

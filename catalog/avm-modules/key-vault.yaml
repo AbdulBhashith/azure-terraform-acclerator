@@ -1,0 +1,65 @@
+catalogKey: key-vault
+resourceName: Azure Key Vault
+category: Security
+description: Enterprise Key Vault using AVM with RBAC authorization, purge protection, private endpoint, and public access disabled.
+avmSource: Azure/avm-res-keyvault-vault/azurerm
+pinnedVersion: "0.13.2"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/key-vault?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: sku_name
+    label: Key Vault SKU
+    type: select
+    required: true
+    defaultValue: standard
+    options: ["standard", "premium"]
+    description: Standard or HSM-backed Premium SKU.
+    group: core
+  - name: purge_protection_enabled
+    label: Purge Protection Enabled
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Mandatory purge protection against accidental or malicious deletion.
+    group: security
+  - name: public_network_access_enabled
+    label: Public Network Access
+    type: boolean
+    required: true
+    defaultValue: false
+    description: Must remain disabled in UAT/PRD landing zones.
+    group: networking
+  - name: soft_delete_retention_days
+    label: Soft Delete Retention (Days)
+    type: number
+    required: true
+    defaultValue: 90
+    description: Retention period between 7 and 90 days.
+    group: security
+enterpriseDefaults:
+  enabled_for_rbac_authorization: true
+  purge_protection_enabled: true
+  diagnostic_settings_enabled: true
+securityControls:
+  - Azure RBAC authorization enforced (legacy access policies disabled)
+  - Purge protection and 90-day soft delete enabled
+  - Public network access disabled by default
+outputs:
+  - name: key_vault_id
+    description: Resource ID of the Key Vault
+  - name: key_vault_uri
+    description: Vault URI for workload consumption
+dependencies:
+  - vnet
+  - log-analytics
+exampleHcl: |
+  module "key_vault" {
+    source                    = "Azure/avm-res-keyvault-vault/azurerm"
+    version                   = "0.13.2"
+    name                      = "kv-terasmus-asia-dev"
+    location                  = var.location
+    resource_group_name       = azurerm_resource_group.workload.name
+    tenant_id                 = data.azurerm_client_config.current.tenant_id
+    purge_protection_enabled  = true
+  }

@@ -1,0 +1,54 @@
+catalogKey: azure-ml
+resourceName: Azure Machine Learning Workspace
+category: AI & ML
+description: Traditional Enterprise Azure ML Workspace built on AVM with private link, High Business Impact (HBI) encryption, and managed VNet isolation.
+avmSource: Azure/avm-res-machinelearningservices-workspace/azurerm
+pinnedVersion: "0.10.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/azure-ml?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: kind
+    label: Workspace Kind
+    type: select
+    required: true
+    defaultValue: Default
+    options: ["Default", "Hub", "Project"]
+    description: Traditional AML Workspace or AI Hub/Project topology.
+    group: core
+  - name: hbi_workspace
+    label: High Business Impact (HBI) Encryption
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Minimize Microsoft telemetry metadata retention for regulated datasets.
+    group: security
+  - name: public_network_access_enabled
+    label: Public Network Access
+    type: boolean
+    required: true
+    defaultValue: false
+    description: Require Private Link access to workspace.
+    group: networking
+enterpriseDefaults:
+  managed_identity_type: SystemAssigned
+  diagnostic_settings_enabled: true
+securityControls:
+  - HBI data protection enabled
+  - Key Vault, ACR, and Storage Account linked via Managed Identity
+outputs:
+  - name: ml_workspace_id
+    description: Azure ML Workspace ARM resource ID
+dependencies:
+  - key-vault
+  - storage-account
+  - acr
+  - log-analytics
+exampleHcl: |
+  module "azure_ml" {
+    source              = "Azure/avm-res-machinelearningservices-workspace/azurerm"
+    version             = "0.10.0"
+    name                = "mlw-forecasting-asia-dev"
+    location            = var.location
+    resource_group_name = azurerm_resource_group.workload.name
+  }

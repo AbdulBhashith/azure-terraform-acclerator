@@ -1,0 +1,66 @@
+catalogKey: storage-account
+resourceName: Azure Storage Account
+category: Storage
+description: Enterprise Storage Account built on AVM with TLS 1.2+, shared keys disabled, blob versioning, and private endpoints.
+avmSource: Azure/avm-res-storage-storageaccount/azurerm
+pinnedVersion: "0.11.2"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/storage-account?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: account_tier
+    label: Storage Tier
+    type: select
+    required: true
+    defaultValue: Standard
+    options: ["Standard", "Premium"]
+    description: Performance tier.
+    group: core
+  - name: account_replication_type
+    label: Replication Type
+    type: select
+    required: true
+    defaultValue: ZRS
+    options: ["LRS", "ZRS", "GRS", "GZRS"]
+    description: Storage redundancy option.
+    group: core
+  - name: shared_access_key_enabled
+    label: Allow Shared Access Keys
+    type: boolean
+    required: true
+    defaultValue: false
+    description: Disabled by default; prefer Entra ID RBAC authentication.
+    group: security
+  - name: public_network_access_enabled
+    label: Public Network Access
+    type: boolean
+    required: true
+    defaultValue: false
+    description: Restrict data plane to Private Endpoints.
+    group: networking
+enterpriseDefaults:
+  min_tls_version: TLS1_2
+  https_traffic_only_enabled: true
+  allow_nested_items_to_be_public: false
+  diagnostic_settings_enabled: true
+securityControls:
+  - HTTPS only & minimum TLS 1.2 enforced
+  - Anonymous blob access prohibited
+  - Shared access keys disabled in favor of Entra Managed Identity
+outputs:
+  - name: storage_account_id
+    description: Storage account resource ID
+  - name: primary_blob_endpoint
+    description: Primary Blob service endpoint
+dependencies:
+  - vnet
+  - log-analytics
+exampleHcl: |
+  module "storage_account" {
+    source                  = "Azure/avm-res-storage-storageaccount/azurerm"
+    version                 = "0.11.2"
+    name                    = "stterasmusasiadev"
+    location                = var.location
+    resource_group_name     = azurerm_resource_group.workload.name
+    account_replication_type = "ZRS"
+  }

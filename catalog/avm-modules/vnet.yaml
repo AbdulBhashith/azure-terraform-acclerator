@@ -1,0 +1,60 @@
+catalogKey: vnet
+resourceName: Virtual Network (VNet)
+category: Networking
+description: Regional or spoke Virtual Network provisioned via AVM with mandatory NSG associations, DNS configuration, and diagnostic settings.
+avmSource: Azure/avm-res-network-virtualnetwork/azurerm
+pinnedVersion: "0.23.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/vnet?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: address_space
+    label: VNet Address Space (CIDR)
+    type: string_array
+    required: true
+    defaultValue: ["10.40.0.0/20"]
+    description: Primary CIDR address space allocated by IPAM.
+    group: networking
+  - name: default_subnet_prefix
+    label: Workload Subnet CIDR
+    type: string
+    required: true
+    defaultValue: "10.40.0.0/22"
+    description: Primary workload subnet prefix.
+    group: networking
+  - name: private_endpoint_subnet_prefix
+    label: Private Endpoint Subnet CIDR
+    type: string
+    required: true
+    defaultValue: "10.40.4.0/24"
+    description: Dedicated subnet for Private Endpoints.
+    group: networking
+  - name: enable_ddos_protection
+    label: Enable DDoS Standard Protection
+    type: boolean
+    required: false
+    defaultValue: false
+    description: Attach enterprise DDoS protection plan when required.
+    group: security
+enterpriseDefaults:
+  diagnostic_settings_enabled: true
+  private_endpoint_network_policies: Disabled
+securityControls:
+  - Dedicated private endpoint subnet provisioned
+  - Diagnostic settings attached to VNet flow metrics
+outputs:
+  - name: vnet_id
+    description: Resource ID of the Virtual Network
+  - name: subnet_ids
+    description: Map of created subnet resource IDs
+dependencies:
+  - log-analytics
+exampleHcl: |
+  module "vnet" {
+    source        = "Azure/avm-res-network-virtualnetwork/azurerm"
+    version       = "0.23.0"
+    name          = "vnet-terasmus-asia-dev"
+    location      = var.location
+    parent_id     = azurerm_resource_group.workload.id
+    address_space = ["10.40.0.0/20"]
+  }

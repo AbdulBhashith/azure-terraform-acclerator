@@ -1,0 +1,64 @@
+catalogKey: ai-search
+resourceName: Azure AI Search
+category: AI & ML
+description: Vector and semantic search service using official AVM with Managed Identity, local auth disabled, and private endpoint.
+avmSource: Azure/avm-res-search-searchservice/azurerm
+pinnedVersion: "0.4.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/ai-search?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: sku
+    label: Search Service SKU
+    type: select
+    required: true
+    defaultValue: standard
+    options: ["basic", "standard", "standard2", "storage_optimized_l1"]
+    description: Standard or higher recommended for production semantic & vector RAG workloads.
+    group: core
+  - name: replica_count
+    label: Replica Count
+    type: number
+    required: true
+    defaultValue: 1
+    description: Number of search replicas for query throughput & SLA.
+    group: core
+  - name: semantic_search_sku
+    label: Semantic Search Tier
+    type: select
+    required: true
+    defaultValue: standard
+    options: ["free", "standard"]
+    description: Semantic ranker capability tier.
+    group: core
+  - name: public_network_access_enabled
+    label: Public Network Access
+    type: boolean
+    required: true
+    defaultValue: false
+    description: Disable public access; route via Private Endpoint.
+    group: networking
+enterpriseDefaults:
+  local_authentication_enabled: false
+  managed_identity_type: SystemAssigned
+  diagnostic_settings_enabled: true
+securityControls:
+  - API key / local authentication disabled (Entra RBAC enforced)
+  - Private endpoint & diagnostic logging enabled
+outputs:
+  - name: search_service_id
+    description: AI Search ARM resource ID
+  - name: search_endpoint
+    description: Private AI Search HTTPS endpoint
+dependencies:
+  - vnet
+  - log-analytics
+exampleHcl: |
+  module "ai_search" {
+    source              = "Azure/avm-res-search-searchservice/azurerm"
+    version             = "0.4.0"
+    name                = "srch-terasmus-asia-dev"
+    location            = var.location
+    resource_group_name = azurerm_resource_group.workload.name
+    sku                 = "standard"
+  }

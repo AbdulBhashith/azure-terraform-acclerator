@@ -1,0 +1,55 @@
+catalogKey: acr
+resourceName: Azure Container Registry (ACR)
+category: Compute
+description: Private container registry via AVM with admin user disabled, quarantine enabled, and private endpoints.
+avmSource: Azure/avm-res-containerregistry-registry/azurerm
+pinnedVersion: "0.9.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/acr?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: sku
+    label: Registry SKU
+    type: select
+    required: true
+    defaultValue: Premium
+    options: ["Standard", "Premium"]
+    description: Premium SKU is required for Private Link and zone redundancy.
+    group: core
+  - name: public_network_access_enabled
+    label: Public Network Access
+    type: boolean
+    required: true
+    defaultValue: false
+    description: Disable public endpoint in regulated landing zones.
+    group: networking
+  - name: zone_redundancy_enabled
+    label: Zone Redundancy
+    type: boolean
+    required: false
+    defaultValue: true
+    description: Enable availability zone redundancy (Premium SKU).
+    group: core
+enterpriseDefaults:
+  admin_enabled: false
+  diagnostic_settings_enabled: true
+securityControls:
+  - Admin account disabled (Managed Identity AcrPull enforced)
+  - Private endpoint enforced on Premium SKU
+outputs:
+  - name: acr_id
+    description: Container Registry resource ID
+  - name: acr_login_server
+    description: Registry login server FQDN
+dependencies:
+  - vnet
+  - log-analytics
+exampleHcl: |
+  module "acr" {
+    source              = "Azure/avm-res-containerregistry-registry/azurerm"
+    version             = "0.9.0"
+    name                = "crterasmusasiadev"
+    location            = var.location
+    resource_group_name = azurerm_resource_group.workload.name
+    sku                 = "Premium"
+  }

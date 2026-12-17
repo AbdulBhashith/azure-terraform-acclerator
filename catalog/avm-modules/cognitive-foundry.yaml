@@ -1,0 +1,66 @@
+catalogKey: cognitive-foundry
+resourceName: Microsoft Foundry / Cognitive Services Account
+category: AI & ML
+description: Microsoft Foundry / Azure OpenAI Cognitive Services resource via AVM with local auth disabled, private endpoint, and custom subdomain.
+avmSource: Azure/avm-res-cognitiveservices-account/azurerm
+pinnedVersion: "0.15.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/cognitive-foundry?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: kind
+    label: Cognitive Service Kind
+    type: select
+    required: true
+    defaultValue: AIServices
+    options: ["AIServices", "OpenAI", "ContentSafety"]
+    description: Unified AIServices (Microsoft Foundry) or dedicated OpenAI/ContentSafety account.
+    group: core
+  - name: sku_name
+    label: Service SKU
+    type: select
+    required: true
+    defaultValue: S0
+    options: ["S0"]
+    description: Approved Cognitive Services billing SKU.
+    group: core
+  - name: public_network_access_enabled
+    label: Public Network Access
+    type: boolean
+    required: true
+    defaultValue: false
+    description: Restrict model inference traffic to Private Endpoints / AI Gateway.
+    group: networking
+  - name: outbound_network_access_restricted
+    label: Restrict Outbound Egress
+    type: boolean
+    required: false
+    defaultValue: true
+    description: Prevent data exfiltration from AI account.
+    group: security
+enterpriseDefaults:
+  local_auth_enabled: false
+  managed_identity_type: SystemAssigned
+  diagnostic_settings_enabled: true
+securityControls:
+  - Disable local API keys (local_auth_enabled = false)
+  - Private endpoint and regional residency policy enforced
+outputs:
+  - name: cognitive_account_id
+    description: Resource ID of the Foundry / Cognitive account
+  - name: cognitive_endpoint
+    description: Service inference endpoint URL
+dependencies:
+  - vnet
+  - key-vault
+  - log-analytics
+exampleHcl: |
+  module "cognitive_foundry" {
+    source              = "Azure/avm-res-cognitiveservices-account/azurerm"
+    version             = "0.15.0"
+    name                = "ai-terasmus-asia-dev"
+    location            = var.location
+    resource_group_name = azurerm_resource_group.workload.name
+    kind                = "AIServices"
+    sku_name            = "S0"
+  }

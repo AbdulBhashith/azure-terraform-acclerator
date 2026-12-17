@@ -1,0 +1,67 @@
+catalogKey: container-app
+resourceName: Azure Container App
+category: Compute
+description: Serverless container workload on Azure Container Apps using AVM with Managed Identity and regional AI Gateway bindings.
+avmSource: Azure/avm-res-app-containerapp/azurerm
+pinnedVersion: "0.10.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/container-app?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: container_image
+    label: Container Image URI
+    type: string
+    required: true
+    defaultValue: "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest"
+    description: Private ACR image reference.
+    group: core
+  - name: cpu
+    label: vCPU Allocation
+    type: select
+    required: true
+    defaultValue: "1.0"
+    options: ["0.5", "1.0", "2.0", "4.0"]
+    description: Container CPU request.
+    group: core
+  - name: memory
+    label: Memory Allocation
+    type: select
+    required: true
+    defaultValue: "2Gi"
+    options: ["1Gi", "2Gi", "4Gi", "8Gi"]
+    description: Container memory request.
+    group: core
+  - name: min_replicas
+    label: Min Replicas
+    type: number
+    required: true
+    defaultValue: 1
+    description: Minimum active replicas.
+    group: core
+  - name: max_replicas
+    label: Max Replicas
+    type: number
+    required: true
+    defaultValue: 5
+    description: Maximum autoscaling replicas.
+    group: core
+enterpriseDefaults:
+  managed_identity_type: SystemAssigned
+securityControls:
+  - System/User Managed Identity enabled for Key Vault and ACR pull
+outputs:
+  - name: container_app_id
+    description: Container App resource ID
+  - name: container_app_fqdn
+    description: Ingress FQDN
+dependencies:
+  - container-app-env
+  - acr
+exampleHcl: |
+  module "container_app" {
+    source                        = "Azure/avm-res-app-containerapp/azurerm"
+    version                       = "0.10.0"
+    name                          = "ca-terasmus-asia-dev"
+    resource_group_name           = azurerm_resource_group.workload.name
+    container_app_environment_id  = module.container_app_env.managed_environment_id
+  }

@@ -1,0 +1,92 @@
+catalogKey: aks
+resourceName: Azure Kubernetes Service (AKS)
+category: Compute
+description: Managed Kubernetes cluster built on official Microsoft AVM AKS module with Entra RBAC, OIDC workload identity, private API server option, and Log Analytics diagnostics.
+avmSource: Azure/avm-res-containerservice-managedcluster/azurerm
+pinnedVersion: "0.11.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/aks?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: kubernetes_version
+    label: Kubernetes Version
+    type: select
+    required: true
+    defaultValue: "1.30"
+    options: ["1.29", "1.30", "1.31"]
+    description: Approved AKS control-plane Kubernetes minor version.
+    group: core
+  - name: system_node_vm_size
+    label: System Node Pool VM SKU
+    type: select
+    required: true
+    defaultValue: Standard_D4s_v5
+    options: ["Standard_D2s_v5", "Standard_D4s_v5", "Standard_D8s_v5", "Standard_E4s_v5"]
+    description: Approved enterprise VM SKU for the system node pool.
+    group: core
+  - name: system_node_count
+    label: Initial System Node Count
+    type: number
+    required: true
+    defaultValue: 3
+    description: Number of nodes in the default system node pool.
+    group: core
+  - name: private_cluster_enabled
+    label: Private API Server Enabled
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Restrict AKS API server access to private virtual network endpoints.
+    group: networking
+  - name: network_plugin
+    label: Network Plugin
+    type: select
+    required: true
+    defaultValue: azure
+    options: ["azure", "cilium"]
+    description: CNI dataplane plugin.
+    group: networking
+  - name: azure_policy_enabled
+    label: Azure Policy Add-on
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Enforce Azure Kubernetes Policy admission controls.
+    group: security
+  - name: oidc_issuer_enabled
+    label: OIDC Issuer & Workload Identity
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Enable OIDC issuer for Entra Workload Identity federation.
+    group: security
+enterpriseDefaults:
+  sku_tier: Standard
+  local_account_disabled: true
+  role_based_access_control_enabled: true
+  managed_identity_type: SystemAssigned
+  diagnostic_settings_enabled: true
+securityControls:
+  - Local Kubernetes accounts disabled; Entra ID RBAC enforced
+  - OIDC issuer & workload identity enabled
+  - Azure Policy add-on enabled by default
+  - Diagnostic logs streamed to regional Log Analytics Workspace
+outputs:
+  - name: aks_cluster_id
+    description: Resource ID of the provisioned AKS Managed Cluster
+  - name: aks_oidc_issuer_url
+    description: OIDC issuer URL for workload identity federation
+  - name: aks_fqdn
+    description: Private or public FQDN of the Kubernetes API server
+dependencies:
+  - vnet
+  - log-analytics
+  - acr
+exampleHcl: |
+  module "aks" {
+    source  = "Azure/avm-res-containerservice-managedcluster/azurerm"
+    version = "0.11.0"
+    name    = "aks-terasmus-asia-dev"
+    location = var.location
+    parent_id = azurerm_resource_group.workload.id
+  }

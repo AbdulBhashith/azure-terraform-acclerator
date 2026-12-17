@@ -1,0 +1,46 @@
+catalogKey: container-app-env
+resourceName: Azure Container Apps Environment
+category: Compute
+description: Internal VNet-integrated Container Apps Managed Environment built on AVM for agent & microservice hosting.
+avmSource: Azure/avm-res-app-managedenvironment/azurerm
+pinnedVersion: "0.6.0"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/container-app-env?ref=v1.0.0
+isAiLzReference: false
+license: MIT
+inputsSchema:
+  - name: internal_load_balancer_enabled
+    label: Internal Load Balancer Only
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Restrict environment ingress to internal VNet subnet.
+    group: networking
+  - name: zone_redundancy_enabled
+    label: Zone Redundancy Enabled
+    type: boolean
+    required: false
+    defaultValue: true
+    description: Enable multi-AZ control plane resiliency.
+    group: core
+enterpriseDefaults:
+  diagnostic_settings_enabled: true
+securityControls:
+  - Internal VNet injection enforced
+  - Bound to regional Log Analytics workspace
+outputs:
+  - name: managed_environment_id
+    description: Container Apps Managed Environment resource ID
+  - name: default_domain
+    description: Internal domain suffix
+dependencies:
+  - vnet
+  - log-analytics
+exampleHcl: |
+  module "container_app_env" {
+    source                           = "Azure/avm-res-app-managedenvironment/azurerm"
+    version                          = "0.6.0"
+    name                             = "cae-terasmus-asia-dev"
+    location                         = var.location
+    resource_group_name              = azurerm_resource_group.workload.name
+    internal_load_balancer_enabled   = true
+  }

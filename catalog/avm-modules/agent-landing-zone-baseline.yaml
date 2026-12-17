@@ -1,0 +1,78 @@
+catalogKey: agent-landing-zone-baseline
+resourceName: Microsoft Agent Landing Zone Architecture
+category: AI & ML
+description: Official Microsoft Agent Landing Zone baseline (Foundry, Container Apps/AKS agent host, AI Search, Key Vault, Storage, Private VNet, and Regional AI Gateway integration).
+avmSource: Azure/avm-res-network-virtualnetwork/azurerm
+pinnedVersion: "0.22.3"
+enterpriseWrapperPath: azure-shared-avm-enterprise-modules//modules/agent-landing-zone?ref=v1.0.0
+isAiLzReference: true
+upstreamRepo: https://github.com/Azure/agent-landing-zone
+upstreamRef: v7.6.0
+license: MIT
+inputsSchema:
+  - name: deployment_mode
+    label: Topology Mode
+    type: select
+    required: true
+    defaultValue: ailz-integrated
+    options: ["ailz-integrated", "standalone"]
+    description: ailz-integrated peers into Level 2 hub & consumes regional AI Gateway; standalone provisions isolated VNet/Bastion.
+    group: networking
+  - name: agent_compute_runtime
+    label: Agent Hosting Runtime
+    type: select
+    required: true
+    defaultValue: container-apps
+    options: ["container-apps", "foundry-hosted", "aks"]
+    description: Execution runtime for autonomous AI agents.
+    group: core
+  - name: deploy_search_service
+    label: Deploy Azure AI Search
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Provision private Azure AI Search for agent RAG retrieval.
+    group: core
+  - name: deploy_cosmos_db
+    label: Deploy Cosmos DB Memory Store
+    type: boolean
+    required: true
+    defaultValue: true
+    description: Provision Cosmos DB for durable agent conversation state.
+    group: core
+  - name: deploy_postgresql
+    label: Deploy PostgreSQL Flexible Server
+    type: boolean
+    required: false
+    defaultValue: false
+    description: Optional relational store for structured agent state.
+    group: core
+enterpriseDefaults:
+  require_private_endpoints: true
+  disable_local_auth: true
+  diagnostic_settings_enabled: true
+securityControls:
+  - Follows Azure/agent-landing-zone v7.6.0 MIT reference architecture
+  - Zero-trust VNet isolation with NSGs on every subnet
+  - Managed Identity & Private Endpoints enforced across Foundry, Search, Key Vault, and Storage
+outputs:
+  - name: ai_project_endpoint
+    description: Microsoft Foundry project endpoint
+  - name: container_app_internal_fqdn
+    description: Internal Agent runtime FQDN
+  - name: key_vault_uri
+    description: Workload Key Vault URI
+dependencies:
+  - vnet
+  - key-vault
+  - log-analytics
+  - ai-search
+  - cognitive-foundry
+exampleHcl: |
+  # Pinned baseline: Azure/agent-landing-zone@v7.6.0 (MIT)
+  # Terraform >= 1.13.0, azurerm = 4.81.0, azapi = 2.13.0
+  module "agent_landing_zone" {
+    source          = "./modules/agent-landing-zone"
+    deployment_mode = "ailz-integrated"
+    location        = var.location
+  }
