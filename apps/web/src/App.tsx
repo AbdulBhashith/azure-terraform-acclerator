@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Layout } from "./components/Layout";
+import { AiLandingZonePage } from "./pages/AiLandingZonePage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DeploymentsPage } from "./pages/DeploymentsPage";
 import { GitOperationsPage } from "./pages/GitOperationsPage";
@@ -32,16 +33,7 @@ export function App() {
             <Route path="landing-zones" element={<LandingZonesPage />} />
             <Route path="catalog" element={<ResourceCatalogPage />} />
             <Route path="workloads" element={<WorkloadsPage />} />
-            <Route
-              path="ai-landing-zone"
-              element={
-                <PhasePlaceholderPage
-                  title="AI Landing Zone & Regional AI Gateways"
-                  phase="Phase 7"
-                  description="Configure Regional AI Gateways (APIM), Microsoft Agent Landing Zones, and Traditional AI/ML workloads."
-                />
-              }
-            />
+            <Route path="ai-landing-zone" element={<AiLandingZonePage />} />
             <Route path="git" element={<GitOperationsPage />} />
             <Route path="deployments" element={<DeploymentsPage />} />
             <Route path="settings" element={<SettingsPage />} />

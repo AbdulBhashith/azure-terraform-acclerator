@@ -308,5 +308,35 @@ export const api = {
       `/api/pipelines/deployments/${deploymentId}/logs?gitConnectionId=${encodeURIComponent(
         gitConnectionId
       )}`
-    )
+    ),
+  getAiBaselines: () =>
+    apiRequest<{
+      baselines: Array<Record<string, unknown>>;
+      approvedModelsByRegion: Record<string, string[]>;
+      deployedGateways: Array<{ id: string; repoName: string; region: string; pipelineName: string }>;
+    }>("/api/ai-lz/baselines"),
+  previewAiGateway: (payload: Record<string, unknown>) =>
+    apiRequest<{
+      derivedNames: { repositoryName: string; stateKey: string; pipelineName: string };
+      mergeResult: { mergedFiles: Record<string, string> };
+      validation: { valid: boolean; terraformFmtOk: boolean };
+    }>("/api/ai-lz/gateway/preview", { method: "POST", body: JSON.stringify(payload) }),
+  provisionAiGateway: (payload: Record<string, unknown>) =>
+    apiRequest<{ repository: GitRepoInfo; derivedNames: { repositoryName: string } }>(
+      "/api/ai-lz/gateway/provision",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  previewAgentLz: (payload: Record<string, unknown>) =>
+    apiRequest<{
+      derivedNames: { repositoryName: string; stateKey: string; pipelineName: string };
+      gatewayValidation: { primaryGatewayRepo: string; checks: Array<{ rule: string; passed: boolean; message: string }> };
+      mergeResult: { mergedFiles: Record<string, string> };
+      validation: { valid: boolean; terraformFmtOk: boolean };
+    }>("/api/ai-lz/agent/preview", { method: "POST", body: JSON.stringify(payload) }),
+  previewTraditionalAi: (payload: Record<string, unknown>) =>
+    apiRequest<{
+      derivedNames: { repositoryName: string; stateKey: string; pipelineName: string };
+      mergeResult: { mergedFiles: Record<string, string> };
+      validation: { valid: boolean; terraformFmtOk: boolean };
+    }>("/api/ai-lz/traditional/preview", { method: "POST", body: JSON.stringify(payload) })
 };

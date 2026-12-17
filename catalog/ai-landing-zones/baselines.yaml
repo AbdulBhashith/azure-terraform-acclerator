@@ -1,0 +1,63 @@
+baselines:
+  - key: ai-landing-zones-hub
+    name: Azure AI Landing Zones Architecture Baseline
+    repo: https://github.com/Azure/AI-Landing-Zones
+    docsUrl: https://azure.github.io/AI-Landing-Zones/
+    branch: main
+    license: MIT
+    notes: Top-level architecture hub coordinating AI Gateway and Agent Landing Zone patterns.
+  - key: agent-landing-zone
+    name: Microsoft Agent Landing Zone
+    repo: https://github.com/Azure/agent-landing-zone
+    pinnedTag: v7.6.0
+    pinnedCommit: f7832b5
+    license: MIT
+    terraformConstraint: ">= 1.13.0, < 2.0.0"
+    requiredProviders:
+      azurerm: "= 4.81.0"
+      azapi: "= 2.13.0"
+      modtm: "= 0.4.0"
+    supportedModes:
+      - ailz-integrated
+      - standalone
+    upgradePolicy: Validate via terraform fmt + validate in isolated branch before updating pinnedTag.
+  - key: terraform-ai-gateway-landing-zone
+    name: Microsoft AI Gateway Landing Zone
+    repo: https://github.com/Azure/terraform-ai-gateway-landing-zone
+    pinnedTag: v1.0.3
+    pinnedCommit: 31ab0fa
+    license: MIT
+    terraformConstraint: "~> 1.11"
+    requiredProviders:
+      azurerm: "~> 4.81"
+      azapi: "~> 2.12"
+      modtm: "~> 0.3"
+    stacks:
+      - bootstrap
+      - network
+      - identity
+      - app-hosting
+      - platform
+      - gateway-config
+      - llm-backend-onboarding
+      - access-contracts
+  - key: avm-ptn-aiml-landing-zone
+    name: Official AVM AI/ML Landing Zone Pattern
+    source: Azure/avm-ptn-aiml-landing-zone/azurerm
+    pinnedVersion: "0.5.3"
+    repo: https://github.com/Azure/terraform-azurerm-avm-ptn-aiml-landing-zone
+    license: MIT
+approvedModelsByRegion:
+  americas:
+    - gpt-4o
+    - gpt-4o-mini
+    - text-embedding-3-large
+    - o3-mini
+  asia:
+    - gpt-4o
+    - gpt-4o-mini
+    - text-embedding-3-large
+  australia:
+    - gpt-4o
+    - gpt-4o-mini
+    - text-embedding-3-large

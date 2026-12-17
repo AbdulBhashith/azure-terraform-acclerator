@@ -11,6 +11,7 @@ import {
   verifySessionToken,
   type AuthSession
 } from "./services/security/rbac.js";
+import { registerAiLandingZoneRoutes } from "./routes/ai-lz.js";
 import { registerAuditRoutes } from "./routes/audit.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerCatalogRoutes } from "./routes/catalog.js";
@@ -66,6 +67,7 @@ export async function buildApp(config: AppConfig): Promise<BuiltApp> {
   registerTerraformRoutes(app, dbCtx.db, config);
   registerLandingZoneRoutes(app, dbCtx.db, config);
   registerPipelineRoutes(app, dbCtx.db, config);
+  registerAiLandingZoneRoutes(app, dbCtx.db, config);
 
   return { app, dbCtx };
 }
