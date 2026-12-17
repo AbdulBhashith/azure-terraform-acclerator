@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tfai-postgres
+    environment:
+      POSTGRES_USER: tfai
+      POSTGRES_PASSWORD: tfai_dev_password
+      POSTGRES_DB: tfai
+    ports:
+      - "5432:5432"
+    volumes:
+      - tfai_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tfai -d tfai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  tfai_pg_data:

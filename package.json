@@ -1,0 +1,21 @@
+{
+  "name": "tfai-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Enterprise Azure Terraform Automation Platform (CAF Landing Zones, AVM & AI Landing Zones)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm.cmd --workspace=@tfai/api run dev",
+    "dev:web": "npm.cmd --workspace=@tfai/web run dev",
+    "build": "npm.cmd --workspace=@tfai/shared run build && npm.cmd --workspace=@tfai/api run build && npm.cmd --workspace=@tfai/web run build",
+    "typecheck": "npm.cmd --workspace=@tfai/shared run typecheck && npm.cmd --workspace=@tfai/api run typecheck && npm.cmd --workspace=@tfai/web run typecheck",
+    "test": "npm.cmd --workspace=@tfai/shared run test && npm.cmd --workspace=@tfai/api run test"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

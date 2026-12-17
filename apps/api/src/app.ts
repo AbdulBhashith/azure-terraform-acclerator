@@ -1,0 +1,59 @@
+import Fastify, { type FastifyInstance } from "fastify";
+import cookie from "@fastify/cookie";
+import cors from "@fastify/cors";
+import type { AppConfig } from "./config/env.js";
+import type { DatabaseContext } from "./db/database.js";
+import { initializeDatabase } from "./db/database.js";
+import { seedBaselineData } from "./db/seed.js";
+import {
+  SESSION_COOKIE_NAME,
+  verifySessionToken,
+  type AuthSession
+} from "./services/security/rbac.js";
+import { registerAuditRoutes } from "./routes/audit.js";
+import { registerAuthRoutes } from "./routes/auth.js";
+import { registerDashboardRoutes } from "./routes/dashboard.js";
+import { registerEnvironmentRoutes } from "./routes/environments.js";
+import { registerNamingRoutes } from "./routes/naming.js";
+import { registerSystemRoutes } from "./routes/system.js";
+
+export interface BuiltApp {
+  app: FastifyInstance;
+  dbCtx: DatabaseContext;
+}
+
+export async function buildApp(config: AppConfig): Promise<BuiltApp> {
+  const dbCtx = await initializeDatabase(config);
+  await seedBaselineData(dbCtx.db);
+
+  const app = Fastify({ logger: config.NODE_ENV !== "test" });
+
+  await app.register(cors, {
+    origin: config.WEB_ORIGIN,
+    credentials: true
+  });
+  await app.register(cookie);
+
+  app.addHook("onRequest", async (request) => {
+    const token = request.cookies?.[SESSION_COOKIE_NAME];
+    if (token) {
+      const session = verifySessionToken(token, config.resolvedSessionSecret);
+      if (session) {
+        (request as typeof request & { authSession?: AuthSession }).authSession = session;
+      }
+    }
+  });
+
+  app.addHook("onClose", async () => {
+    await dbCtx.close();
+  });
+
+  registerSystemRoutes(app, config);
+  registerAuthRoutes(app, dbCtx.db, config);
+  registerDashboardRoutes(app, dbCtx.db);
+  registerEnvironmentRoutes(app, dbCtx.db);
+  registerAuditRoutes(app, dbCtx.db);
+  registerNamingRoutes(app);
+
+  return { app, dbCtx };
+}
